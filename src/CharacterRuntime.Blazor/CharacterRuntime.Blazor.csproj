@@ -7,7 +7,7 @@
   <PropertyGroup>
     <IsAotCompatible>true</IsAotCompatible><IsTrimmable>true</IsTrimmable><AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
-  <PropertyGroup><IsPackable>true</IsPackable><PackageId>CharacterRuntime.Blazor</PackageId><Description>Blazor WebAssembly host for CharacterRuntime: canvas rendering, Web Audio, browser speech and the AgentStage component.</Description></PropertyGroup>
+  <PropertyGroup><IsPackable>true</IsPackable><PackageId>CharacterRuntime.Blazor</PackageId><Description>Blazor WebAssembly host for CharacterRuntime: canvas rendering, Web Audio, browser speech and the AgentStage component.</Description><PackageTags>acs;microsoft-agent;character;animation;blazor;webassembly</PackageTags></PropertyGroup>
   <ItemGroup><SupportedPlatform Include="browser" /></ItemGroup>
   <ItemGroup><PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="10.0.15" /></ItemGroup>
   <ItemGroup><ProjectReference Include="../CharacterRuntime.Core/CharacterRuntime.Core.csproj" /></ItemGroup>

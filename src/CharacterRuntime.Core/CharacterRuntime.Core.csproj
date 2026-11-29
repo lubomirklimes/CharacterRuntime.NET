@@ -2,7 +2,7 @@
   <!-- Portable character runtime: request scheduling, states, branch/exit timelines, composition, mouth and viseme timing, audio cue
        selection, character sources and the host-neutral Agent. Depends only on the ACS format library; no editor, WPF or platform code. -->
   <PropertyGroup><IsAotCompatible>true</IsAotCompatible><IsTrimmable>true</IsTrimmable></PropertyGroup>
-  <PropertyGroup><IsPackable>true</IsPackable><PackageId>CharacterRuntime.Core</PackageId><Description>Portable runtime for animated ACS characters: request scheduling, states, branching, composition, lip-sync and audio cues.</Description></PropertyGroup>
+  <PropertyGroup><IsPackable>true</IsPackable><PackageId>CharacterRuntime.Core</PackageId><Description>Portable runtime for animated ACS characters: request scheduling, states, branching, composition, lip-sync and audio cues.</Description><PackageTags>acs;microsoft-agent;character;animation;runtime;lip-sync</PackageTags></PropertyGroup>
   <ItemGroup><SupportedPlatform Include="browser" /></ItemGroup>
   <ItemGroup><ProjectReference Include="../CharacterRuntime.Acs/CharacterRuntime.Acs.csproj"/></ItemGroup>
 </Project>

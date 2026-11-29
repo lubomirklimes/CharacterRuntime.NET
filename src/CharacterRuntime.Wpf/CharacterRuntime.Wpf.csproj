@@ -2,7 +2,7 @@
   <!-- Reusable WPF adapter for the portable runtime: RGBA frames to frozen BitmapSource, the WPF render tick, the Windows audio output,
        the SAPI 5 speech provider (System.Speech, Microsoft's package) and the embeddable AgentStage presentation. -->
   <PropertyGroup><TargetFramework>net10.0-windows</TargetFramework><UseWPF>true</UseWPF><EnableWindowsTargeting>true</EnableWindowsTargeting></PropertyGroup>
-  <PropertyGroup><IsPackable>true</IsPackable><PackageId>CharacterRuntime.Wpf</PackageId><Description>WPF host for CharacterRuntime: rendering, Windows audio output, SAPI 5 speech and an embeddable character stage.</Description></PropertyGroup>
+  <PropertyGroup><IsPackable>true</IsPackable><PackageId>CharacterRuntime.Wpf</PackageId><Description>WPF host for CharacterRuntime: rendering, Windows audio output, SAPI 5 speech and an embeddable character stage.</Description><PackageTags>acs;microsoft-agent;character;animation;wpf;sapi</PackageTags></PropertyGroup>
   <ItemGroup><ProjectReference Include="../CharacterRuntime.Core/CharacterRuntime.Core.csproj"/></ItemGroup>
   <ItemGroup><PackageReference Include="System.Speech" Version="10.0.0"/></ItemGroup>
 </Project>

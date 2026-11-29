@@ -167,8 +167,11 @@ sealed class SpeakActivity : IRequestActivity
     public void StartSynthesis(ISpeechProvider? provider, SpeechVoice? voice, int rate)
     {
         if (provider == null) { ready = Silent(agent.SpeechAudioProblem ?? "Speech disabled; paced without audio."); Progress(SpeechProgress.Ready); return; }
-        try { synthesis = provider.SynthesizeAsync(new(text, voice, rate), cancellation.Token); Progress(SpeechProgress.Synthesizing); }
-        catch (Exception ex) when (ex is not OutOfMemoryException) { ready = Silent($"Speech provider {provider.Name} failed: {ex.Message}"); Progress(SpeechProgress.Ready); }
+        // A provider that throws instead of returning a faulted task fails the same way (Runtime.md §16.1): TryReady reports it when the
+        // request's own part begins, with the paced fallback and a `speech` runtime error.
+        try { synthesis = provider.SynthesizeAsync(new(text, voice, rate), cancellation.Token); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { synthesis = Task.FromException<SpeechAudio>(ex); }
+        Progress(SpeechProgress.Synthesizing);
     }
     SpeechAudio Silent(string reason) { var p = Paced(text, pacing); return new(null, p.Duration, p.Words, [], [], null, reason); }
     /// <summary>Reading-time pacing (CharacterRuntime behavior): each word takes WordMs + CharacterMs per text element; at least MinimumMs.</summary>

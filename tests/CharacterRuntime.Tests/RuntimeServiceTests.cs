@@ -97,6 +97,47 @@ public sealed class RuntimeServiceTests
         Assert.Contains(events, e => e is MouthChangedEvent { Shape: not null });
     }
 
+    /// <summary>A provider that throws from <c>SynthesizeAsync</c> instead of returning a faulted task.</summary>
+    sealed class ThrowingSpeechProvider : ISpeechProvider
+    {
+        public string Name => "Throwing";
+        public IReadOnlyList<SpeechVoice> GetVoices() => [FakeSpeechProvider.English];
+        public Task<SpeechAudio> SynthesizeAsync(SpeechSynthesisRequest request, CancellationToken cancellation) => throw new InvalidOperationException("engine missing");
+    }
+
+    /// <summary>Runtime.md §16.1: a synchronous provider exception is a provider failure exactly like a faulted synthesis task: the same
+    /// events (including the <c>speech</c> runtime error) at the same times, paced speech without audio, balloon and mouth cleanup, and
+    /// the queue continues.</summary>
+    [Fact]
+    public void ASynchronousProviderExceptionFailsLikeAFaultedSynthesis()
+    {
+        static (List<string> Events, AgentRequest Speak, AgentRequest Next, CharacterAgent Agent) SpeakThenPlay(ISpeechProvider provider)
+        {
+            var clock = new ManualClock();
+            var agent = Agent(clock, new() { Speech = provider });
+            agent.SpeechEnabled = true; agent.BalloonEnabled = true;
+            var speak = agent.Speak("Hello there"); var next = agent.Play("Greet");
+            var events = RunUntil(agent, clock, () => next.IsTerminal);
+            events.AddRange(Run(agent, clock, 5000));
+            return (events.Select(e => e.Describe()).ToList(), speak, next, agent);
+        }
+        var thrown = SpeakThenPlay(new ThrowingSpeechProvider());
+        var faulted = SpeakThenPlay(new FakeSpeechProvider { Failure = "engine missing" });
+        try
+        {
+            Assert.Contains(thrown.Events, e => e.Contains("speech") && e.Contains("Speech synthesis failed (engine missing); paced without audio."));
+            Assert.Equal(faulted.Events.Select(e => e.Replace("agent " + faulted.Agent.Id, "")),
+                thrown.Events.Select(e => e.Replace("agent " + thrown.Agent.Id, "")));
+            Assert.Equal((RequestStatus.Completed, RequestStatus.Completed), (thrown.Speak.Status, thrown.Next.Status));
+            Assert.Equal((faulted.Speak.EndedAtMs, faulted.Next.EndedAtMs), (thrown.Speak.EndedAtMs, thrown.Next.EndedAtMs));
+            Assert.False(thrown.Speak.SpeechHasAudio);
+            Assert.Equal(SpeechProgress.Ended, thrown.Speak.SpeechProgress);
+            Assert.False(thrown.Agent.Balloon.Visible);
+            Assert.Null(thrown.Agent.CurrentFrame.Mouth);
+        }
+        finally { thrown.Agent.Dispose(); faulted.Agent.Dispose(); }
+    }
+
     [Fact]
     public void RecordedSpeechApproximateFallbackFailuresAndSlowProvidersAreHandled()
     {

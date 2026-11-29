@@ -1,0 +1,132 @@
+name: GitHub Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  validate:
+    name: Validate tagged release
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.metadata.outputs.version }}
+      prerelease: ${{ steps.metadata.outputs.prerelease }}
+      commit: ${{ steps.metadata.outputs.commit }}
+    steps:
+      # The tag is the only version source: v<major>.<minor>.<patch>[-<prerelease>], for example v0.1.0-preview.1 or v1.0.0.
+      - name: Validate tag
+        id: metadata
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_COMMIT: ${{ github.sha }}
+        run: |
+          $pattern = '^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+          if ($env:REF_TYPE -ne 'tag' -or $env:RELEASE_TAG -cnotmatch $pattern) {
+            throw "'$env:RELEASE_TAG' is not a release tag (expected v<major>.<minor>.<patch>[-<prerelease>])."
+          }
+          $version = $env:RELEASE_TAG.Substring(1)
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "prerelease=$(($version.Contains('-')).ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          "commit=$env:RELEASE_COMMIT" >> $env:GITHUB_OUTPUT
+          "Release $version from $env:RELEASE_COMMIT" >> $env:GITHUB_STEP_SUMMARY
+
+  build:
+    name: Build, test, pack and publish players
+    needs: validate
+    runs-on: windows-2025
+    env:
+      RELEASE_VERSION: ${{ needs.validate.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.validate.outputs.commit }}
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - run: dotnet restore CharacterRuntime.slnx
+      - run: dotnet build CharacterRuntime.slnx -c Release --no-restore -warnaserror -p:Version=$env:RELEASE_VERSION
+      # Runtime, Blazor, player and conformance tests; the conformance tests run every fixture of the submodule's suite.
+      - run: dotnet test CharacterRuntime.slnx -c Release --no-build
+      - name: Check the conformance fixture set
+        run: dotnet run --project tools/ConformanceFixtures -c Release --no-build -- conformance --check
+      - name: Pack NuGet and symbol packages
+        run: |
+          dotnet pack CharacterRuntime.slnx -c Release --no-build -p:Version=$env:RELEASE_VERSION -o artifacts/release
+          $expected = 'Acs', 'Core', 'Wpf', 'Blazor' | ForEach-Object { "CharacterRuntime.$_.$env:RELEASE_VERSION.nupkg"; "CharacterRuntime.$_.$env:RELEASE_VERSION.snupkg" }
+          $actual = Get-ChildItem artifacts/release -File | ForEach-Object Name
+          if (Compare-Object ($expected | Sort-Object) ($actual | Sort-Object)) { throw "Unexpected packages: $($actual -join ', ')" }
+      - name: Publish CharacterPlayer.Wpf (self-contained win-x64)
+        run: |
+          $out = 'artifacts/players/CharacterPlayer.Wpf'
+          dotnet publish samples/CharacterPlayer.Wpf -c Release -r win-x64 --self-contained true -p:Version=$env:RELEASE_VERSION -o $out
+          Get-ChildItem $out -Recurse -Filter *.pdb | Remove-Item
+          Copy-Item LICENSE $out
+          Compress-Archive -Path "$out/*" -DestinationPath "artifacts/release/CharacterPlayer.Wpf-$env:RELEASE_VERSION-win-x64.zip"
+      - name: Publish CharacterPlayer.Blazor (static web site)
+        run: |
+          $out = 'artifacts/players/CharacterPlayer.Blazor'
+          dotnet publish samples/CharacterPlayer.Blazor -c Release -p:Version=$env:RELEASE_VERSION -o $out
+          Copy-Item LICENSE "$out/wwwroot"
+          Compress-Archive -Path "$out/wwwroot/*" -DestinationPath "artifacts/release/CharacterPlayer.Blazor-$env:RELEASE_VERSION-web.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-assets
+          path: artifacts/release/*
+          if-no-files-found: error
+
+  release:
+    name: Publish complete GitHub Release
+    needs: [validate, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-assets
+          path: artifacts/release
+      - name: Generate SHA-256 checksums
+        working-directory: artifacts/release
+        run: |
+          $sums = Get-ChildItem -File | Sort-Object Name | ForEach-Object { "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)" }
+          Set-Content SHA256SUMS.txt $sums
+      # Only this step accesses GitHub release APIs. A new release stays a draft until every asset is uploaded and verified.
+      - name: Create draft, upload and verify all assets, then publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_VERSION: ${{ needs.validate.outputs.version }}
+          RELEASE_PRERELEASE: ${{ needs.validate.outputs.prerelease }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = "v$env:RELEASE_VERSION"
+          $assets = Get-ChildItem artifacts/release -File
+          gh release view $tag --json isDraft *> $null
+          if ($LASTEXITCODE -ne 0) {
+            $flags = @('--draft', '--verify-tag', '--generate-notes', '--title', "CharacterRuntime.NET $env:RELEASE_VERSION")
+            if ($env:RELEASE_PRERELEASE -eq 'true') { $flags += '--prerelease' }
+            gh release create $tag @flags
+            if ($LASTEXITCODE -ne 0) { throw 'Creating the draft release failed.' }
+          }
+          gh release upload $tag @($assets.FullName) --clobber
+          if ($LASTEXITCODE -ne 0) { throw 'Uploading the release assets failed.' }
+          $uploaded = gh release view $tag --json assets --jq '.assets[].name'
+          $missing = $assets.Name | Where-Object { $_ -notin $uploaded }
+          if ($missing) { throw "Missing release assets: $($missing -join ', ')" }
+          gh release edit $tag --draft=false --prerelease=$env:RELEASE_PRERELEASE
+          if ($LASTEXITCODE -ne 0) { throw 'Publishing the release failed.' }

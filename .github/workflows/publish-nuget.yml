@@ -1,0 +1,98 @@
+name: Publish NuGet
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Published GitHub Release tag to push to NuGet.org (for example v0.1.0-preview.1)'
+        required: true
+        type: string
+
+permissions: {}
+
+# Serialize every release, including dispatches on different refs. Never cancel a push.
+concurrency:
+  group: nuget-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish packages
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Check release configuration
+        env:
+          NUGET_USER: ${{ vars.NUGET_USER }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:NUGET_USER)) {
+            throw 'Configure the release environment variable NUGET_USER (NuGet profile name).'
+          }
+          if (Test-Path artifacts/nuget-publish) {
+            throw 'The publish directory must be fresh.'
+          }
+      # The packages published are exactly the assets of the GitHub Release built and tested by the release workflow.
+      - name: Download and validate the release packages
+        id: packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pattern = '^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+          if ($env:RELEASE_TAG -cnotmatch $pattern) { throw "'$env:RELEASE_TAG' is not a release tag (expected v<major>.<minor>.<patch>[-<prerelease>])." }
+          $version = $env:RELEASE_TAG.Substring(1)
+          $release = gh release view $env:RELEASE_TAG --json isDraft,tagName | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or -not $release) { throw "No GitHub Release exists for $env:RELEASE_TAG." }
+          if ($release.isDraft) { throw "The GitHub Release $env:RELEASE_TAG is still a draft." }
+          $dir = 'artifacts/nuget-publish'
+          gh release download $env:RELEASE_TAG --dir $dir --pattern '*.nupkg' --pattern '*.snupkg' --pattern 'SHA256SUMS.txt'
+          if ($LASTEXITCODE -ne 0) { throw 'Downloading the release assets failed.' }
+          $ids = 'CharacterRuntime.Acs', 'CharacterRuntime.Core', 'CharacterRuntime.Wpf', 'CharacterRuntime.Blazor'
+          $expected = $ids | ForEach-Object { "$_.$version.nupkg"; "$_.$version.snupkg" }
+          $actual = Get-ChildItem $dir -File -Filter *.*nupkg | ForEach-Object Name
+          if (Compare-Object ($expected | Sort-Object) ($actual | Sort-Object)) { throw "Release packages do not match $version`: $($actual -join ', ')" }
+          $sums = @{}
+          foreach ($line in Get-Content (Join-Path $dir SHA256SUMS.txt)) { $hash, $name = $line -split '\s+', 2; $sums[$name] = $hash }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          foreach ($name in $expected) {
+            $path = Join-Path $dir $name
+            if ((Get-FileHash $path -Algorithm SHA256).Hash.ToLowerInvariant() -ne $sums[$name]) { throw "Checksum mismatch: $name" }
+            $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path $path))
+            try {
+              $entry = $zip.Entries | Where-Object { $_.FullName -notmatch '/' -and $_.Name -like '*.nuspec' } | Select-Object -First 1
+              $reader = [IO.StreamReader]::new($entry.Open())
+              [xml]$nuspec = $reader.ReadToEnd(); $reader.Dispose()
+            } finally { $zip.Dispose() }
+            $id = $nuspec.package.metadata.id; $packageVersion = $nuspec.package.metadata.version
+            if ($id -notin $ids -or $packageVersion -ne $version -or -not $name.StartsWith("$id.")) { throw "$name contains $id $packageVersion." }
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+      - name: NuGet login
+        uses: NuGet/login@v1
+        id: login
+        with:
+          user: ${{ vars.NUGET_USER }}
+      # All checks precede authentication. Multi-package publication is not transactional.
+      # Push nupkg only: dotnet also pushes its matching snupkg. Duplicates must fail.
+      - name: Publish validated packages in dependency order
+        env:
+          NUGET_TEMP_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+          RELEASE_VERSION: ${{ steps.packages.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          foreach ($id in 'CharacterRuntime.Acs', 'CharacterRuntime.Core', 'CharacterRuntime.Wpf', 'CharacterRuntime.Blazor') {
+            dotnet nuget push "artifacts/nuget-publish/$id.$env:RELEASE_VERSION.nupkg" `
+              --api-key $env:NUGET_TEMP_KEY --source https://api.nuget.org/v3/index.json
+          }

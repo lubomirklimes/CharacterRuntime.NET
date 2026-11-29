@@ -33,6 +33,12 @@ dotnet pack CharacterRuntime.slnx -c Release -o artifacts/packages
 
 `dotnet pack` produces `CharacterRuntime.Acs`, `CharacterRuntime.Core`, `CharacterRuntime.Wpf` and `CharacterRuntime.Blazor`.
 
+## Releases
+
+Pushing a tag such as `v0.1.0-preview.1` runs the Release workflow: it builds and tests the tagged commit and creates a GitHub
+Release with the four packages, their symbol packages and both players, all versioned from the tag. The Publish NuGet workflow
+is started manually for a release tag and pushes that release's packages to NuGet.org.
+
 ## Reference players
 
 - `samples/CharacterPlayer.Wpf`: Windows player, `dotnet run --project samples/CharacterPlayer.Wpf -- <file.acs>`.
