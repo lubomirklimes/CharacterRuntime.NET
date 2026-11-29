@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- CharacterPlayer.Wpf: the reference Windows character player. It references only the WPF runtime adapter (and through it
+       CharacterRuntime.Core and CharacterRuntime.Acs) and uses only their public API (enforced by ArchitectureTests). -->
+  <PropertyGroup><OutputType>WinExe</OutputType><TargetFramework>net10.0-windows</TargetFramework><UseWPF>true</UseWPF><EnableWindowsTargeting>true</EnableWindowsTargeting><AssemblyName>CharacterPlayer.Wpf</AssemblyName><RootNamespace>CharacterPlayer.Wpf</RootNamespace><ApplicationManifest>app.manifest</ApplicationManifest></PropertyGroup>
+  <ItemGroup><ProjectReference Include="../../src/CharacterRuntime.Wpf/CharacterRuntime.Wpf.csproj"/></ItemGroup>
+  <!-- The Code panel shows the very file that is compiled here (the examples always match the real API). -->
+  <ItemGroup><EmbeddedResource Include="Examples/ApiExamples.cs" LogicalName="CharacterPlayer.Wpf.ApiExamples.cs"/></ItemGroup>
+</Project>

@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Conformance fixture generator: writes the portable fixture set (conformance/) from code. Every input byte is produced
+       by the committed synthetic generators it links (the baseline character, the runtime-services character, the ACS 1.5 fixtures,
+       the independent LZ test kit and the natively verified LZ golden vectors) plus the characters defined here; no corpus data.
+       Usage: ConformanceFixtures [output-directory] [check] (see Program.cs). -->
+  <PropertyGroup><OutputType>Exe</OutputType><RootNamespace>CharacterRuntime.Conformance.Fixtures</RootNamespace><IsPackable>false</IsPackable></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/CharacterRuntime.Acs/CharacterRuntime.Acs.csproj" />
+    <ProjectReference Include="../../src/CharacterRuntime.Core/CharacterRuntime.Core.csproj" />
+    <ProjectReference Include="../CharacterRuntime.Conformance/CharacterRuntime.Conformance.csproj" />
+    <Compile Include="../../tests/Shared/SyntheticAcs.cs" Link="Linked/SyntheticAcs.cs" />
+    <Compile Include="../../tests/Shared/Acs15Fixtures.cs" Link="Linked/Acs15Fixtures.cs" />
+    <Compile Include="../../tests/CharacterRuntime.Tests/RuntimeCharacter.cs" Link="Linked/RuntimeCharacter.cs" />
+    <Compile Include="../../tests/CharacterRuntime.Tests/LzTestKit.cs" Link="Linked/LzTestKit.cs" />
+    <Compile Include="../../tests/CharacterRuntime.Tests/LzGoldenVectors.cs" Link="Linked/LzGoldenVectors.cs" />
+  </ItemGroup>
+  <ItemGroup><InternalsVisibleTo Include="CharacterRuntime.Conformance.Tests" /></ItemGroup>
+</Project>

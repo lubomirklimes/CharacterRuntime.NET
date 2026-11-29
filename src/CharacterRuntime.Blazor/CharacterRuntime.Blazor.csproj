@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <!-- Reusable browser (Blazor WebAssembly) adapter for the portable runtime: the BlazorAgentHost over AgentHost, the
+       AgentStage component, the canvas presenter, the requestAnimationFrame clock, Web Audio sinks and the browser speech provider.
+       Depends only on CharacterRuntime.Core (and through it CharacterRuntime.Acs) and Microsoft's Blazor component package. The JavaScript
+       module (wwwroot/characterRuntime.js) only forwards animation-frame timestamps, copies pixels to canvases, plays audio buffers and calls
+       speechSynthesis; the scheduler, timing and parsing stay in C#. -->
+  <PropertyGroup>
+    <IsAotCompatible>true</IsAotCompatible><IsTrimmable>true</IsTrimmable><AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <PropertyGroup><IsPackable>true</IsPackable><PackageId>CharacterRuntime.Blazor</PackageId><Description>Blazor WebAssembly host for CharacterRuntime: canvas rendering, Web Audio, browser speech and the AgentStage component.</Description></PropertyGroup>
+  <ItemGroup><SupportedPlatform Include="browser" /></ItemGroup>
+  <ItemGroup><PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="10.0.15" /></ItemGroup>
+  <ItemGroup><ProjectReference Include="../CharacterRuntime.Core/CharacterRuntime.Core.csproj" /></ItemGroup>
+  <ItemGroup><InternalsVisibleTo Include="CharacterRuntime.Blazor.Tests" /></ItemGroup>
+</Project>

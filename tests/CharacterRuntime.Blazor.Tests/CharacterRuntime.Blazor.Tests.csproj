@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- CharacterRuntime.Blazor tests: everything that needs no browser — the animation-frame clock, the canvas presenter and its
+       transfers, the Web Audio sink bookkeeping, the browser speech provider and its fallback, disposal — over a recording IBrowserBridge,
+       the seeded scenario compared with a plain AgentHost, and the dependency rules of CharacterRuntime.Blazor and CharacterPlayer.Blazor. -->
+  <PropertyGroup><IsTestProject>true</IsTestProject><IsPackable>false</IsPackable></PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1"/>
+    <PackageReference Include="xunit" Version="2.9.3"/>
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4"><PrivateAssets>all</PrivateAssets></PackageReference>
+    <ProjectReference Include="../../src/CharacterRuntime.Blazor/CharacterRuntime.Blazor.csproj"/>
+    <Compile Include="../Shared/SyntheticAcs.cs" Link="Fixtures/SyntheticAcs.cs"/>
+    <Compile Include="../CharacterRuntime.Tests/RuntimeCharacter.cs" Link="Fixtures/RuntimeCharacter.cs"/>
+    <Compile Include="../Shared/Acs15Fixtures.cs" Link="Fixtures/Acs15Fixtures.cs"/>
+    <Compile Include="../../samples/CharacterPlayer.Blazor/Diagnostics/SeededTrace.cs" Link="Fixtures/SeededTrace.cs"/>
+  </ItemGroup>
+</Project>

@@ -1,0 +1,12 @@
+<Project><PropertyGroup><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><TreatWarningsAsErrors>true</TreatWarningsAsErrors><Deterministic>true</Deterministic></PropertyGroup>
+  <!-- NuGet: only the four runtime libraries are packable (they set IsPackable); players, tools and tests are not. -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <Version>0.1.0-preview.1</Version>
+    <Authors>Lubomir Klimes</Authors>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/lubomirklimes/CharacterRuntime.NET</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/lubomirklimes/CharacterRuntime.NET</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+  </PropertyGroup>
+</Project>

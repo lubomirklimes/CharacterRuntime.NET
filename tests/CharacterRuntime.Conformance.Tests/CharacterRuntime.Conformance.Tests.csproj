@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Runs every portable conformance fixture (conformance/) through the C# runner, checks that the committed fixture set is
+       exactly what the generator produces, and checks expectations derived from the specification independently of the runtime.
+       Portable: only the runtime libraries, the runner and the fixture generator. -->
+  <PropertyGroup><IsTestProject>true</IsTestProject><IsPackable>false</IsPackable></PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1"/>
+    <PackageReference Include="xunit" Version="2.9.3"/>
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4"><PrivateAssets>all</PrivateAssets></PackageReference>
+    <ProjectReference Include="../../src/CharacterRuntime.Acs/CharacterRuntime.Acs.csproj"/>
+    <ProjectReference Include="../../src/CharacterRuntime.Core/CharacterRuntime.Core.csproj"/>
+    <ProjectReference Include="../../tools/CharacterRuntime.Conformance/CharacterRuntime.Conformance.csproj"/>
+    <ProjectReference Include="../../tools/ConformanceFixtures/ConformanceFixtures.csproj"/>
+  </ItemGroup>
+</Project>

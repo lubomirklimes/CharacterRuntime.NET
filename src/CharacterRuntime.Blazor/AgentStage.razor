@@ -1,0 +1,20 @@
+@namespace CharacterRuntime.Blazor
+@implements IDisposable
+@* The browser presentation surface of a BlazorAgentHost: one canvas per agent (pixels copied by the host when the composed frame changes,
+   placed by the host through CSS) and the word balloons rendered from the runtime's balloon state. Canvases and balloons ignore pointer
+   events, so pointer coordinates are always stage coordinates. *@
+<div class="agent-stage @Class" style="position:relative;overflow:hidden;width:@Css(Width)px;height:@Css(Height)px;touch-action:none;user-select:none;@Style"
+     @onpointerdown="Down" @onpointermove="Move" @onpointerup="Up" @oncontextmenu:preventDefault="true">
+    @foreach (var view in Host.Views)
+    {
+        <canvas @key="view.CanvasId" id="@view.CanvasId" class="agent-canvas" style="position:absolute;left:0;top:0;display:none;pointer-events:none"></canvas>
+    }
+    @foreach (var view in Host.Views)
+    {
+        if (view.Balloon is { } b)
+        {
+            <div @key="view.BalloonKey" class="agent-balloon @(b.Kind == CharacterRuntime.Core.BalloonKind.Thought ? "agent-balloon-thought" : "agent-balloon-speech") @(b.Below ? "agent-balloon-below" : "")"
+                 data-agent="@view.Agent.Id" style="position:absolute;pointer-events:none;white-space:pre;border:1px solid;padding:5px 8px;line-height:1.25;@b.Style">@b.Text<span class="agent-balloon-tail" style="position:absolute;left:calc(50% + @Css(b.TailOffset)px);@(b.Below ? "top:-6px" : "bottom:-6px");width:10px;height:10px;margin-left:-5px;background:@b.Background;border:1px solid @b.Border;@(b.Below ? "border-right:none;border-bottom:none" : "border-left:none;border-top:none");transform:rotate(45deg);@(b.Kind == CharacterRuntime.Core.BalloonKind.Thought ? "border-radius:50%" : "")"></span></div>
+        }
+    }
+</div>

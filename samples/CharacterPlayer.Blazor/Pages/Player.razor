@@ -1,0 +1,165 @@
+@page "/"
+@implements IAsyncDisposable
+@inject HttpClient Http
+@inject NavigationManager Navigation
+
+<PageTitle>CharacterPlayer.Blazor</PageTitle>
+
+<header class="toolbar">
+    <strong class="brand">CharacterPlayer</strong>
+    <label class="button primary" title="Open local ACS characters (2.x or 1.5); they stay in this browser">
+        Open…<InputFile OnChange="OpenFiles" multiple accept=".acs,.ACS" class="hidden-input" />
+    </label>
+    <button @onclick="RemoveSelected" disabled="@(session?.Selected == null)" title="Unload the selected character">Remove</button>
+    <span class="sep"></span>
+    <button @onclick="() => session!.Show(fast)" disabled="@NoAgent">Show</button>
+    <button @onclick="() => session!.Hide(fast)" disabled="@NoAgent">Hide</button>
+    <label class="check"><input type="checkbox" @bind="fast" /> fast</label>
+    <span class="sep"></span>
+    <button @onclick="() => PlaySelected(false)" disabled="@(NoAgent || animation == null)" title="Queue the selected animation (FIFO)">Play</button>
+    <button @onclick="() => PlaySelected(true)" disabled="@(NoAgent || animation == null)" title="Interrupt: cancels the running request and the queue">Interrupt</button>
+    <button @onclick="() => session!.StopCurrent()" disabled="@NoAgent" title="Cancel the running request">Stop</button>
+    <button @onclick="() => session!.StopAll()" disabled="@NoAgent">Stop all</button>
+    <button @onclick="() => session!.Pause()" disabled="@NoAgent">Pause</button>
+    <button @onclick="() => session!.Resume()" disabled="@NoAgent">Resume</button>
+    <span class="grow"></span>
+    <span class="audio @(audioState == "running" ? "on" : "off")" title="Web Audio state">Audio: @audioState</span>
+    @if (audioState != "running")
+    {
+        <button @onclick="UnlockAudio" title="Browsers start audio only after a user gesture">Enable audio</button>
+    }
+</header>
+
+<main class="layout">
+    <section class="panel left">
+        <h2>Characters</h2>
+        <ul class="list characters">
+            @foreach (var c in session?.Characters ?? [])
+            {
+                <li class="@(ReferenceEquals(c, session!.Selected) ? "selected" : "")" @onclick="() => Select(c)" title="@c.FileName">
+                    <span>@c.Agent.Name</span><small>@c.Format · @c.Agent.Visibility</small>
+                </li>
+            }
+            @if (session?.Characters.Count == 0) { <li class="empty">No character. Open an .acs file.</li> }
+        </ul>
+        @if (Agent is { } a)
+        {
+            <h2>Animations <small>(@a.Animations.Count)</small></h2>
+            <input class="filter" placeholder="Filter" @bind="filter" @bind:event="oninput" />
+            <ul class="list scroll">
+                @foreach (var name in a.Animations.Where(n => filter.Length == 0 || n.Contains(filter, StringComparison.OrdinalIgnoreCase)))
+                {
+                    bool unavailable = a.Diagnostics.UnavailableAnimations.ContainsKey(name);
+                    <li class="@(name == animation ? "selected" : "") @(unavailable ? "unavailable" : "")" title="@(unavailable ? a.Diagnostics.UnavailableAnimations[name] : "Double-click to play")"
+                        @onclick="() => animation = name" @ondblclick="() => { animation = name; PlaySelected(false); }">@name</li>
+                }
+            </ul>
+            <h2>States <small>(@a.States.Count)</small></h2>
+            <ul class="list scroll short">
+                @foreach (var state in a.States.Keys.Order())
+                {
+                    <li title="@string.Join(", ", a.States[state])" @onclick="() => session!.PlayState(state, false)">@state</li>
+                }
+            </ul>
+        }
+    </section>
+
+    <section class="center">
+        @if (host != null)
+        {
+            <AgentStage Host="host" Width="StageWidth" Height="StageHeight" Class="stage"
+                        OnPointerDown="StageDown" OnPointerMove="StageMove" OnPointerUp="StageUp" />
+        }
+        <p class="status" id="status">@session?.LastAction</p>
+        <div class="log-head">
+            <h2>Events</h2>
+            <label class="check"><input type="checkbox" @bind="LogDetails" /> frames, sounds, mouth, words</label>
+            <button @onclick="() => session!.ClearLog()" disabled="@(session == null)">Clear</button>
+        </div>
+        <div class="log" id="event-log">
+            @if (session != null)
+            {
+                @foreach (var row in session.Rows.Skip(Math.Max(0, session.Rows.Count - PlayerSession.ShownRows)).Reverse())
+                {
+                    <div class="row @(row.Detail ? "detail" : "") kind-@row.Kind"><span class="who">@row.Agent</span>@row.Text</div>
+                }
+            }
+        </div>
+    </section>
+
+    <section class="panel right">
+        @if (Agent is { } s)
+        {
+            <h2>Speech</h2>
+            <textarea rows="2" @bind="speech"></textarea>
+            <div class="buttons">
+                <button @onclick="() => session!.Speak(speech)">Speak</button>
+                <button @onclick="() => session!.Think(speech)">Think</button>
+            </div>
+            <label>Voice
+                <select @onchange="ChooseVoice">
+                    <option value="" selected="@(s.VoiceId == null)">Automatic (character language)</option>
+                    @foreach (var v in host!.Speech.GetVoices())
+                    {
+                        <option value="@v.Id" selected="@(v.Id == s.VoiceId)">@v.Name (@v.Language)</option>
+                    }
+                </select>
+            </label>
+            <label class="check"><input type="checkbox" checked="@(s.SpeechEnabled != false)" @onchange="e => s.SpeechEnabled = (bool)e.Value!" /> speech audio</label>
+            <label class="check"><input type="checkbox" checked="@s.BalloonEnabled" @onchange="e => s.BalloonEnabled = (bool)e.Value!" /> balloon</label>
+            <p class="note">@s.VoiceDecision.Reason</p>
+
+            <h2>Position and scale</h2>
+            <div class="grid2">
+                <label>X <input type="number" @bind="x" /></label>
+                <label>Y <input type="number" @bind="y" /></label>
+            </div>
+            <div class="buttons">
+                <button @onclick="() => session!.SetPosition(x, y)">Set</button>
+                <button @onclick="() => session!.MoveTo(x, y)">Move to</button>
+                <button @onclick="() => session!.GestureAt(x, y)">Gesture at</button>
+            </div>
+            <label>Scale
+                <select @onchange="e => session!.SetScale(double.Parse((string)e.Value!, System.Globalization.CultureInfo.InvariantCulture))">
+                    @foreach (var scale in new[] { 0.25, 0.5, 0.75, 1, 1.5, 2, 3 })
+                    {
+                        <option value="@scale.ToString(System.Globalization.CultureInfo.InvariantCulture)" selected="@(Math.Abs(s.Scale - scale) < 0.001)">@(scale * 100) %</option>
+                    }
+                </select>
+            </label>
+
+            <h2>Session</h2>
+            <label class="check"><input type="checkbox" checked="@s.IdleEnabled" @onchange="e => s.IdleEnabled = (bool)e.Value!" /> idle animations</label>
+            <label class="check"><input type="checkbox" checked="@s.SoundEffects" @onchange="e => s.SoundEffects = (bool)e.Value!" /> sound effects</label>
+
+            <h2>Now</h2>
+            <dl class="now" id="now">
+                <dt>Request</dt><dd>@(s.ActiveRequest?.ToString() ?? "—")</dd>
+                <dt>Queue</dt><dd>@s.QueuedRequests.Count</dd>
+                <dt>Frame</dt><dd>@FrameText(s)</dd>
+                <dt>Visibility</dt><dd>@s.Visibility · @(s.IsPaused ? "paused" : "running")</dd>
+                <dt>Position</dt><dd>@s.Position · @(s.Scale * 100) %</dd>
+                <dt>Idle</dt><dd>@(s.IdleEnabled ? $"level {s.IdleLevel}" : "off")</dd>
+                <dt>Speech</dt><dd>@(s.SpeechState is { } sp ? $"#{sp.RequestId} {sp.LipSync}, {sp.DurationMs:0} ms" : "—")</dd>
+                <dt>Speech audio</dt><dd>@s.SpeechAudioStatus</dd>
+                <dt>Browser speech</dt><dd>@(host!.BrowserSpeech?.Statistics.Status ?? "—")</dd>
+                <dt>Effects</dt><dd>@(s.Audio.Player?.Status ?? "—")</dd>
+                <dt>Sound</dt><dd>@(host.AudioStatus.LastOrDefault() ?? "—")</dd>
+            </dl>
+            <h2>Requests</h2>
+            <ul class="list requests">
+                @foreach (var r in session!.Requests.Where(r => r.Agent == s).Reverse().Take(12))
+                {
+                    <li class="status-@r.Status">#@r.Id @r.Kind @r.Name — @r.Status</li>
+                }
+            </ul>
+        }
+        <h2>Performance</h2>
+        <dl class="now" id="performance">
+            @foreach (var (k, v) in Performance())
+            {
+                <dt>@k</dt><dd>@v</dd>
+            }
+        </dl>
+    </section>
+</main>

@@ -1,0 +1,51 @@
+name: CI
+on: [push, pull_request]
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet restore CharacterRuntime.slnx
+      - run: dotnet build CharacterRuntime.slnx -c Release --no-restore
+      - name: Test
+        run: |
+          dotnet test tests/CharacterRuntime.Tests -c Release --no-build
+          dotnet test tests/CharacterRuntime.Blazor.Tests -c Release --no-build
+          dotnet test tests/CharacterPlayer.Wpf.Tests -c Release --no-build
+      - name: Conformance suite
+        run: |
+          dotnet test tests/CharacterRuntime.Conformance.Tests -c Release --no-build
+          dotnet run --project tools/ConformanceFixtures -c Release --no-build -- conformance --check
+      - name: Reference players
+        run: |
+          dotnet build samples/CharacterPlayer.Wpf -c Release --no-restore
+          dotnet publish samples/CharacterPlayer.Blazor -c Release --no-restore -o artifacts/player-blazor
+      - run: dotnet pack CharacterRuntime.slnx -c Release --no-build -o artifacts/packages
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Build portable projects
+        run: |
+          dotnet build src/CharacterRuntime.Acs -c Release
+          dotnet build src/CharacterRuntime.Core -c Release
+          dotnet build src/CharacterRuntime.Blazor -c Release
+          dotnet build tools/CharacterRuntime.Conformance -c Release
+      - name: Portable runtime tests
+        run: |
+          dotnet test tests/CharacterRuntime.Tests -c Release
+          dotnet test tests/CharacterRuntime.Blazor.Tests -c Release
+      - name: Conformance suite
+        run: dotnet test tests/CharacterRuntime.Conformance.Tests -c Release

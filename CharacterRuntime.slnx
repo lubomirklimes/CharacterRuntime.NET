@@ -1,0 +1,22 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/CharacterRuntime.Acs/CharacterRuntime.Acs.csproj" />
+    <Project Path="src/CharacterRuntime.Core/CharacterRuntime.Core.csproj" />
+    <Project Path="src/CharacterRuntime.Wpf/CharacterRuntime.Wpf.csproj" />
+    <Project Path="src/CharacterRuntime.Blazor/CharacterRuntime.Blazor.csproj" />
+  </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/CharacterPlayer.Wpf/CharacterPlayer.Wpf.csproj" />
+    <Project Path="samples/CharacterPlayer.Blazor/CharacterPlayer.Blazor.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CharacterRuntime.Tests/CharacterRuntime.Tests.csproj" />
+    <Project Path="tests/CharacterRuntime.Blazor.Tests/CharacterRuntime.Blazor.Tests.csproj" />
+    <Project Path="tests/CharacterRuntime.Conformance.Tests/CharacterRuntime.Conformance.Tests.csproj" />
+    <Project Path="tests/CharacterPlayer.Wpf.Tests/CharacterPlayer.Wpf.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/CharacterRuntime.Conformance/CharacterRuntime.Conformance.csproj" />
+    <Project Path="tools/ConformanceFixtures/ConformanceFixtures.csproj" />
+  </Folder>
+</Solution>

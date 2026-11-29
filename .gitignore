@@ -1,0 +1,21 @@
+# Build outputs
+bin/
+obj/
+artifacts/
+publish/
+TestResults/
+
+# Packages
+*.nupkg
+*.snupkg
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+
+# Temporary files
+*.tmp
+*.log

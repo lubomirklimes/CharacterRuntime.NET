@@ -1,0 +1,33 @@
+<UserControl x:Class="CharacterPlayer.Wpf.Views.CodeView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <UserControl.Resources><ResourceDictionary Source="/CharacterPlayer.Wpf;component/Styles/Theme.xaml"/></UserControl.Resources>
+  <!-- The C# of the last action, and the example library (Examples/ApiExamples.cs, compiled into the player). Nothing is executed here. -->
+  <Grid Margin="2" DataContext="{Binding Code}">
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="2*"/>
+      <ColumnDefinition Width="5"/>
+      <ColumnDefinition Width="180"/>
+      <ColumnDefinition Width="3*"/>
+    </Grid.ColumnDefinitions>
+    <DockPanel>
+      <DockPanel DockPanel.Dock="Top" Margin="0,2,0,4">
+        <Button DockPanel.Dock="Right" Content="Copy" Click="OnCopyGenerated"/>
+        <TextBlock Style="{StaticResource PanelHeader}" Text="Last action"/>
+      </DockPanel>
+      <TextBox x:Name="GeneratedCode" Style="{StaticResource Code}" Text="{Binding Generated, Mode=OneWay}"/>
+    </DockPanel>
+    <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch"/>
+    <DockPanel Grid.Column="2" Margin="0,0,6,0">
+      <TextBlock DockPanel.Dock="Top" Style="{StaticResource PanelHeader}" Text="Examples" Margin="2,4,0,6"/>
+      <ListBox x:Name="ExampleList" ItemsSource="{Binding Library}" SelectedItem="{Binding Selected}"/>
+    </DockPanel>
+    <DockPanel Grid.Column="3">
+      <DockPanel DockPanel.Dock="Top" Margin="0,2,0,4">
+        <Button DockPanel.Dock="Right" Content="Copy" Click="OnCopyExample"/>
+        <TextBlock Style="{StaticResource PanelHeader}" Text="{Binding Selected.Title}"/>
+      </DockPanel>
+      <TextBox x:Name="ExampleCode" Style="{StaticResource Code}" Text="{Binding Selected.Code, Mode=OneWay}"/>
+    </DockPanel>
+  </Grid>
+</UserControl>

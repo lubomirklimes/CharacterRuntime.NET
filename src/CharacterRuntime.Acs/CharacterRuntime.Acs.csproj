@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Portable ACS format library: reader, image/region/LZ codecs, mouth records, WAVE/ADPCM, RGBA pixel container. No editor, runtime or platform dependency. -->
+  <PropertyGroup><IsAotCompatible>true</IsAotCompatible><IsTrimmable>true</IsTrimmable></PropertyGroup>
+  <PropertyGroup><IsPackable>true</IsPackable><PackageId>CharacterRuntime.Acs</PackageId><Description>Portable reader and codecs for Microsoft Agent ACS 2.1 and ACS 1.5 character files: images, regions, LZ, mouths and audio.</Description></PropertyGroup>
+  <ItemGroup><SupportedPlatform Include="browser" /></ItemGroup>
+</Project>

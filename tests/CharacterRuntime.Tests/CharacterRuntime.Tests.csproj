@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Headless runtime tests: reference only the portable CharacterRuntime libraries (no editor, imaging or WPF assembly). -->
+  <PropertyGroup><IsTestProject>true</IsTestProject><IsPackable>false</IsPackable></PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1"/>
+    <PackageReference Include="xunit" Version="2.9.3"/>
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4"><PrivateAssets>all</PrivateAssets></PackageReference>
+    <ProjectReference Include="../../src/CharacterRuntime.Acs/CharacterRuntime.Acs.csproj"/>
+    <ProjectReference Include="../../src/CharacterRuntime.Core/CharacterRuntime.Core.csproj"/>
+    <Compile Include="../Shared/SyntheticAcs.cs" Link="SyntheticAcs.cs"/>
+    <Compile Include="../Shared/Acs15Fixtures.cs" Link="Legacy/Acs15Fixtures.cs"/>
+    <None Include="../../conformance/vectors/RandomVectors.json" Link="RandomVectors.json" CopyToOutputDirectory="PreserveNewest"/>
+  </ItemGroup>
+</Project>

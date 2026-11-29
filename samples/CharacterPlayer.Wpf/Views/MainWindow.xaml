@@ -1,0 +1,150 @@
+<Window x:Class="CharacterPlayer.Wpf.Views.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="clr-namespace:CharacterPlayer.Wpf.Views"
+        xmlns:controls="clr-namespace:CharacterPlayer.Wpf.Controls"
+        Title="{Binding Title}" Width="1360" Height="880" MinWidth="1000" MinHeight="640"
+        AllowDrop="True" WindowStartupLocation="CenterScreen">
+  <Window.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="/CharacterPlayer.Wpf;component/Styles/Theme.xaml"/></ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </Window.Resources>
+  <Window.Style><StaticResource ResourceKey="PlayerWindow"/></Window.Style>
+  <Window.InputBindings>
+    <KeyBinding Key="O" Modifiers="Ctrl" Command="{Binding OpenFileCommand, RelativeSource={RelativeSource AncestorType=Window}}"/>
+    <KeyBinding Key="O" Modifiers="Ctrl+Shift" Command="{Binding AddFileCommand, RelativeSource={RelativeSource AncestorType=Window}}"/>
+    <KeyBinding Key="F5" Command="{Binding Actions.PlayCommand}"/>
+    <KeyBinding Key="F5" Modifiers="Shift" Command="{Binding Actions.InterruptCommand}"/>
+    <KeyBinding Key="F6" Command="{Binding Actions.PlayStateCommand}"/>
+    <KeyBinding Key="Enter" Modifiers="Ctrl" Command="{Binding Actions.SpeakCommand}"/>
+    <KeyBinding Key="F7" Command="{Binding Actions.ShowCommand}"/>
+    <KeyBinding Key="F8" Command="{Binding Actions.HideCommand}"/>
+    <KeyBinding Key="Escape" Command="{Binding Actions.StopCommand}"/>
+    <KeyBinding Key="Escape" Modifiers="Shift" Command="{Binding Actions.StopAllCommand}"/>
+    <KeyBinding Key="Pause" Command="{Binding Actions.PauseCommand}"/>
+    <KeyBinding Key="D" Modifiers="Ctrl" Command="{Binding ToggleDesktopCommand}"/>
+    <KeyBinding Key="L" Modifiers="Ctrl" Command="{Binding ClearLogCommand, RelativeSource={RelativeSource AncestorType=Window}}"/>
+  </Window.InputBindings>
+
+  <DockPanel>
+    <Menu DockPanel.Dock="Top" Background="White">
+      <MenuItem Header="_File">
+        <MenuItem Header="_Open…" InputGestureText="Ctrl+O" Command="{Binding OpenFileCommand, RelativeSource={RelativeSource AncestorType=Window}}"/>
+        <MenuItem Header="_Add character…" InputGestureText="Ctrl+Shift+O" Command="{Binding AddFileCommand, RelativeSource={RelativeSource AncestorType=Window}}"/>
+        <MenuItem x:Name="RecentMenu" Header="_Recent files" ItemsSource="{Binding RecentFiles}">
+          <MenuItem.ItemContainerStyle>
+            <Style TargetType="MenuItem">
+              <Setter Property="Header" Value="{Binding}"/>
+              <Setter Property="Command" Value="{Binding DataContext.AddCommand, RelativeSource={RelativeSource AncestorType=Window}}"/>
+              <Setter Property="CommandParameter" Value="{Binding}"/>
+            </Style>
+          </MenuItem.ItemContainerStyle>
+        </MenuItem>
+        <MenuItem Header="Clear recent files" Command="{Binding ClearRecentCommand}"/>
+        <Separator/>
+        <MenuItem Header="_Remove character" InputGestureText="Del" Command="{Binding RemoveCommand}"/>
+        <MenuItem Header="Remove _all characters" Command="{Binding CloseAllCommand}"/>
+        <Separator/>
+        <MenuItem Header="E_xit" Click="OnExit"/>
+      </MenuItem>
+      <MenuItem Header="_Character">
+        <MenuItem Header="_Show" InputGestureText="F7" Command="{Binding Actions.ShowCommand}"/>
+        <MenuItem Header="_Hide" InputGestureText="F8" Command="{Binding Actions.HideCommand}"/>
+        <MenuItem Header="_Play animation" InputGestureText="F5" Command="{Binding Actions.PlayCommand}"/>
+        <MenuItem Header="_Interrupt with animation" InputGestureText="Shift+F5" Command="{Binding Actions.InterruptCommand}"/>
+        <MenuItem Header="Play s_tate" InputGestureText="F6" Command="{Binding Actions.PlayStateCommand}"/>
+        <MenuItem Header="Spea_k" InputGestureText="Ctrl+Enter" Command="{Binding Actions.SpeakCommand}"/>
+        <MenuItem Header="Speak _recorded WAV…" Click="OnSpeakWave"/>
+        <Separator/>
+        <MenuItem Header="Stop current request" InputGestureText="Esc" Command="{Binding Actions.StopCommand}"/>
+        <MenuItem Header="Stop all requests" InputGestureText="Shift+Esc" Command="{Binding Actions.StopAllCommand}"/>
+        <MenuItem Header="Pause" InputGestureText="Pause" Command="{Binding Actions.PauseCommand}"/>
+        <MenuItem Header="Resume" Command="{Binding Actions.ResumeCommand}"/>
+        <MenuItem Header="Reset" Command="{Binding Actions.ResetCommand}"/>
+        <Separator/>
+        <MenuItem Header="_Desktop presentation" InputGestureText="Ctrl+D" IsCheckable="True" IsChecked="{Binding SelectedOnDesktop}" IsEnabled="{Binding HasSelection}"/>
+        <MenuItem Header="Character _details…" Click="OnDetails"/>
+      </MenuItem>
+      <MenuItem Header="_Options">
+        <MenuItem Header="Open characters on the _desktop" IsCheckable="True" IsChecked="{Binding OpenOnDesktop}"/>
+        <MenuItem Header="_Show characters when opened" IsCheckable="True" IsChecked="{Binding ShowOnOpen}"/>
+        <MenuItem Header="_Idle animations when opened" IsCheckable="True" IsChecked="{Binding IdleOnOpen}"/>
+        <MenuItem Header="Speech _audio on when opened" IsCheckable="True" IsChecked="{Binding SpeechAudioOnOpen}" ToolTip="Off: each character follows its own historical TTS setting"/>
+      </MenuItem>
+      <MenuItem Header="_Demos" ItemsSource="{Binding Scenarios.Names}">
+        <MenuItem.ItemContainerStyle>
+          <Style TargetType="MenuItem">
+            <Setter Property="Header" Value="{Binding}"/>
+            <EventSetter Event="Click" Handler="OnScenario"/>
+          </Style>
+        </MenuItem.ItemContainerStyle>
+      </MenuItem>
+    </Menu>
+
+    <ToolBarTray DockPanel.Dock="Top" Background="{StaticResource HeaderBack}">
+      <ToolBar x:Name="MainToolBar" ToolBarTray.IsLocked="True" Background="{StaticResource HeaderBack}">
+        <Button x:Name="OpenButton" Style="{StaticResource IconButton}" Content="&#xE8E5;" ToolTip="Open a character, replacing the loaded ones (Ctrl+O)" Command="{Binding OpenFileCommand, RelativeSource={RelativeSource AncestorType=Window}}"/>
+        <Button x:Name="AddButton" Style="{StaticResource IconButton}" Content="&#xE710;" ToolTip="Add another character (Ctrl+Shift+O); the same file may be added again" Command="{Binding AddFileCommand, RelativeSource={RelativeSource AncestorType=Window}}"/>
+        <Button x:Name="RemoveButton" Style="{StaticResource IconButton}" Content="&#xE74D;" ToolTip="Remove (unload) the selected character" Command="{Binding RemoveCommand}"/>
+        <Separator/>
+        <Button x:Name="ShowButton" Style="{StaticResource IconButton}" Content="&#xE7B3;" ToolTip="Show (F7)" Command="{Binding Actions.ShowCommand}"/>
+        <Button x:Name="HideButton" Style="{StaticResource IconButton}" Content="&#xED1A;" ToolTip="Hide (F8)" Command="{Binding Actions.HideCommand}"/>
+        <ToggleButton Style="{StaticResource IconToggle}" Content="&#xE945;" ToolTip="Fast Show/Hide (no Showing/Hiding animation)" IsChecked="{Binding Actions.Fast}"/>
+        <Separator/>
+        <Button x:Name="PlayButton" Style="{StaticResource IconButton}" Content="&#xE768;" ToolTip="Play the selected animation — queued (F5)" Command="{Binding Actions.PlayCommand}"/>
+        <Button x:Name="InterruptButton" Style="{StaticResource IconButton}" Content="&#xE893;" ToolTip="Play now, interrupting the running request (Shift+F5)" Command="{Binding Actions.InterruptCommand}"/>
+        <Button x:Name="StopButton" Style="{StaticResource IconButton}" Content="&#xE71A;" ToolTip="Stop the running request gracefully (Esc)" Command="{Binding Actions.StopCommand}"/>
+        <Button x:Name="StopAllButton" Style="{StaticResource IconButton}" Content="&#xE8BB;" ToolTip="Stop all requests except Show/Hide (Shift+Esc)" Command="{Binding Actions.StopAllCommand}"/>
+        <Button Style="{StaticResource IconButton}" Content="&#xE769;" ToolTip="Pause (Pause)" Command="{Binding Actions.PauseCommand}"/>
+        <Button Style="{StaticResource IconButton}" Content="&#xE768;" Foreground="#2E8B57" ToolTip="Resume" Command="{Binding Actions.ResumeCommand}"/>
+        <Button Style="{StaticResource IconButton}" Content="&#xE72C;" ToolTip="Reset: cancel every request immediately" Command="{Binding Actions.ResetCommand}"/>
+        <Separator/>
+        <Button x:Name="DesktopButton" Style="{StaticResource IconButton}" Content="&#xE7F4;" ToolTip="Move the selected character between the window and the desktop (Ctrl+D)" Command="{Binding ToggleDesktopCommand}"/>
+      </ToolBar>
+    </ToolBarTray>
+
+    <StatusBar DockPanel.Dock="Bottom" Background="{StaticResource HeaderBack}">
+      <StatusBarItem><TextBlock x:Name="StatusText" Text="{Binding Status}" TextTrimming="CharacterEllipsis"/></StatusBarItem>
+      <StatusBarItem HorizontalAlignment="Right">
+        <TextBlock x:Name="RuntimeStatus" Foreground="{StaticResource Muted}"/>
+      </StatusBarItem>
+    </StatusBar>
+
+    <Grid Margin="6,6,6,4">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="*" MinHeight="260"/>
+        <RowDefinition Height="5"/>
+        <RowDefinition Height="230" MinHeight="90"/>
+      </Grid.RowDefinitions>
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="270" MinWidth="200"/>
+        <ColumnDefinition Width="5"/>
+        <ColumnDefinition Width="*" MinWidth="320"/>
+        <ColumnDefinition Width="5"/>
+        <ColumnDefinition Width="350" MinWidth="280"/>
+      </Grid.ColumnDefinitions>
+
+      <views:CharactersPanel x:Name="Characters" Grid.Column="0"/>
+      <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch"/>
+
+      <Border Grid.Column="2" BorderBrush="{StaticResource Border}" BorderThickness="1" Background="{StaticResource StageBack}" ClipToBounds="True">
+        <Grid>
+          <controls:StageHost x:Name="Stage"/>
+          <TextBlock x:Name="StageHint" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#DDE6F2" TextAlignment="Center" IsHitTestVisible="False"
+                     Text="Open or drop a character file (ACS 2.x or ACS 1.5)"/>
+        </Grid>
+      </Border>
+      <GridSplitter Grid.Column="3" HorizontalAlignment="Stretch"/>
+
+      <views:ActionsPanel x:Name="ActionsPanel" Grid.Column="4"/>
+
+      <GridSplitter Grid.Row="1" Grid.ColumnSpan="5" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+      <TabControl x:Name="BottomTabs" Grid.Row="2" Grid.ColumnSpan="5" BorderBrush="{StaticResource Border}">
+        <TabItem Header="Requests"><views:RequestsView x:Name="RequestsView"/></TabItem>
+        <TabItem Header="Events"><views:EventsView x:Name="EventsView"/></TabItem>
+        <TabItem Header="Code"><views:CodeView x:Name="CodeView"/></TabItem>
+      </TabControl>
+    </Grid>
+  </DockPanel>
+</Window>

@@ -1,0 +1,76 @@
+<UserControl x:Class="CharacterPlayer.Wpf.Views.CharactersPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <UserControl.Resources><ResourceDictionary Source="/CharacterPlayer.Wpf;component/Styles/Theme.xaml"/></UserControl.Resources>
+  <!-- Left panel: loaded characters (selection = the character commands act on), then the selected character's animations and states. -->
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto" MinHeight="60"/>
+      <RowDefinition Height="2*"/>
+      <RowDefinition Height="*"/>
+    </Grid.RowDefinitions>
+    <TextBlock Style="{StaticResource PanelHeader}" Text="Characters"/>
+    <ListBox x:Name="CharacterList" Grid.Row="1" ItemsSource="{Binding Characters}" SelectedItem="{Binding Selected}" MaxHeight="170" Margin="0,0,0,6"
+             HorizontalContentAlignment="Stretch">
+      <ListBox.InputBindings>
+        <KeyBinding Key="Delete" Command="{Binding RemoveCommand}"/>
+      </ListBox.InputBindings>
+      <ListBox.ItemTemplate>
+        <DataTemplate>
+          <Grid ToolTip="{Binding FilePath}">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <StackPanel>
+              <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold"/>
+              <TextBlock Foreground="{StaticResource Muted}" FontSize="11">
+                <Run Text="{Binding FormatText, Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding Visibility, Mode=OneWay}"/>
+              </TextBlock>
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+              <TextBlock x:Name="Problems" Style="{StaticResource Glyph}" Text="&#xE7BA;" Foreground="{StaticResource Danger}" Margin="0,0,4,0" Visibility="Collapsed"
+                         ToolTip="Loading diagnostics: some animations are unavailable or the file has warnings"/>
+              <TextBlock x:Name="Where" Style="{StaticResource Glyph}" Text="&#xE737;" Foreground="{StaticResource Muted}" ToolTip="In the window"/>
+            </StackPanel>
+          </Grid>
+          <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding HasProblems}" Value="True"><Setter TargetName="Problems" Property="Visibility" Value="Visible"/></DataTrigger>
+            <DataTrigger Binding="{Binding IsOnDesktop}" Value="True">
+              <Setter TargetName="Where" Property="Text" Value="&#xE7F4;"/>
+              <Setter TargetName="Where" Property="ToolTip" Value="On the desktop"/>
+            </DataTrigger>
+          </DataTemplate.Triggers>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+
+    <DockPanel Grid.Row="2" DataContext="{Binding Selected}" Margin="0,0,0,6">
+      <TextBlock DockPanel.Dock="Top" Style="{StaticResource PanelHeader}">
+        <Run Text="Animations"/><Run Text="{Binding Animations.Count, Mode=OneWay, StringFormat={} ({0})}"/>
+      </TextBlock>
+      <TextBox DockPanel.Dock="Top" x:Name="AnimationFilterBox" Text="{Binding AnimationFilter, UpdateSourceTrigger=PropertyChanged}" ToolTip="Filter animations by name"/>
+      <TextBlock DockPanel.Dock="Bottom" Text="{Binding SelectedAnimation.Summary}" Style="{StaticResource Hint}"/>
+      <ListBox x:Name="AnimationList" ItemsSource="{Binding AnimationsView}" SelectedItem="{Binding SelectedAnimation}" MouseDoubleClick="OnAnimationDoubleClick"
+               VirtualizingPanel.IsVirtualizing="True">
+        <ListBox.ItemTemplate>
+          <DataTemplate>
+            <TextBlock x:Name="Name" Text="{Binding Name}" ToolTip="{Binding Summary}"/>
+            <DataTemplate.Triggers>
+              <DataTrigger Binding="{Binding Available}" Value="False">
+                <Setter TargetName="Name" Property="Foreground" Value="{StaticResource Danger}"/>
+                <Setter TargetName="Name" Property="TextDecorations" Value="Strikethrough"/>
+              </DataTrigger>
+            </DataTemplate.Triggers>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </DockPanel>
+
+    <DockPanel Grid.Row="3" DataContext="{Binding Selected}">
+      <TextBlock DockPanel.Dock="Top" Style="{StaticResource PanelHeader}">
+        <Run Text="States"/><Run Text="{Binding States.Count, Mode=OneWay, StringFormat={} ({0})}"/>
+      </TextBlock>
+      <TextBlock DockPanel.Dock="Bottom" Text="{Binding SelectedState.Summary}" Style="{StaticResource Hint}"/>
+      <ListBox x:Name="StateList" ItemsSource="{Binding States}" SelectedItem="{Binding SelectedState}" DisplayMemberPath="Name" MouseDoubleClick="OnStateDoubleClick"/>
+    </DockPanel>
+  </Grid>
+</UserControl>

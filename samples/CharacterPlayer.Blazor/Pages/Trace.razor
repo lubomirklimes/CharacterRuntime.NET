@@ -1,0 +1,128 @@
+@page "/trace"
+@implements IAsyncDisposable
+@inject HttpClient Http
+@inject NavigationManager Navigation
+@using System.Diagnostics
+@using System.Text.Json
+@using CharacterPlayer.Blazor.Diagnostics
+
+<PageTitle>CharacterPlayer.Blazor — verification</PageTitle>
+@* Diagnostic trace page: /trace?file=Genie.acs&seed=7 runs the seeded manual-clock scenario through BlazorAgentHost and the real
+   canvas presenter; &bench=1 instead plays every animation of the character at 60 Hz and measures load, tick and canvas-draw times and
+   memory. The character must be served by this site (copied into the published wwwroot; never committed). *@
+<h1 class="trace-title">CharacterRuntime.Blazor verification</h1>
+@if (host != null)
+{
+    <AgentStage Host="host" Width="640" Height="520" Class="stage" />
+}
+@if (audioCheck)
+{
+    <button id="audio-check" @onclick="AudioCheck">Run audio check</button>
+}
+<pre id="trace-result">@result</pre>
+
+@code {
+    BlazorAgentHost? host;
+    string result = "running…";
+    bool audioCheck;
+    byte[]? audioBytes;
+    string audioFile = "Genie.acs";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || !OperatingSystem.IsBrowser()) return;
+        try
+        {
+            var query = PageQuery.Parse(Navigation.Uri);
+            string file = query.TryGetValue("file", out var f) ? f : "Genie.acs";
+            long seed = query.TryGetValue("seed", out var s) && long.TryParse(s, out long v) ? v : 7;
+            bool bench = query.ContainsKey("bench");
+            if (query.ContainsKey("audio"))
+            {   // Needs a user gesture (browser autoplay policy): the button runs the check.
+                audioFile = file; audioBytes = await Http.GetByteArrayAsync(file); audioCheck = true; result = "Press the button."; StateHasChanged(); return;
+            }
+            if (file.Contains("//", StringComparison.Ordinal) || file.Contains(':', StringComparison.Ordinal)) throw new ArgumentException("Only files of this site are loaded.");
+            var clock = new ManualClock();
+            host = new BlazorAgentHost(new JSBrowserBridge(), clock: clock, ownsBridge: true);
+            await host.StartAsync();
+            var sw = Stopwatch.StartNew();
+            byte[] bytes = await Http.GetByteArrayAsync(file);
+            double fetchMs = sw.Elapsed.TotalMilliseconds; sw.Restart();
+            var agent = host.Load(bytes, file, SeededTrace.Options(seed));
+            double loadMs = sw.Elapsed.TotalMilliseconds;
+            StateHasChanged();
+            await Task.Delay(50); // let the stage render the agent's canvas
+            object report = bench ? Bench(agent, clock, file, bytes.Length, fetchMs, loadMs)
+                : SeededTrace.Run(file, seed, agent, clock, () => host.Tick(), _ => host.ViewOf(agent)?.Shown?.Bitmap, query.ContainsKey("full"));
+            result = JsonSerializer.Serialize(report, report.GetType(), TraceJson.Default);
+        }
+        catch (Exception ex) { result = "FAILED: " + ex; }
+        StateHasChanged();
+    }
+
+    /// <summary>Every animation in turn at 60 Hz (manual clock, so the work per frame is measured, not the display rate).</summary>
+    object Bench(CharacterAgent agent, ManualClock clock, string file, long bytes, double fetchMs, double loadMs)
+    {
+        var view = host!.ViewOf(agent)!;
+        var tick = new List<double>(); var draw = new List<double>();
+        long heapPeak = GC.GetTotalMemory(false); double wasmPeak = 0;
+        int played = 0; long draws = 0;
+        agent.IdleEnabled = false; agent.Show(fast: true);
+        var total = Stopwatch.StartNew();
+        foreach (string name in agent.Animations)
+        {
+            if (agent.Diagnostics.UnavailableAnimations.ContainsKey(name)) continue;
+            agent.Play(name, interrupt: true); played++;
+            for (int i = 0; i < 600; i++) // at most 10 s per animation
+            {
+                clock.Advance(1000.0 / 60);
+                var sw = Stopwatch.StartNew(); host.Tick(); tick.Add(sw.Elapsed.TotalMilliseconds);
+                var st = view.Statistics;
+                if (st.Draws != draws) { draws = st.Draws; draw.Add(st.LastDrawMs); }
+                if (agent.ActiveRequest == null && agent.QueuedRequests.Count == 0) break;
+            }
+            heapPeak = Math.Max(heapPeak, GC.GetTotalMemory(false));
+            var m = host.Bridge.Memory(); if (m.Length > 2) wasmPeak = Math.Max(wasmPeak, m[2]);
+        }
+        static double Q(List<double> v, double q) { if (v.Count == 0) return 0; var s = v.Order().ToArray(); return Math.Round(s[Math.Min(s.Length - 1, (int)(q * s.Length))], 3); }
+        var frames = view.Statistics.Frames; var r = agent.Resources.Statistics; var js = host.Bridge.Memory();
+        return new BenchResult($"{file} {agent.Character.Width}x{agent.Character.Height}, {agent.Animations.Count} animations", bytes, Math.Round(fetchMs, 1), Math.Round(loadMs, 1),
+            played, tick.Count, draws, Math.Round(total.Elapsed.TotalMilliseconds), Q(tick, 0.5), Q(tick, 0.95), tick.Count == 0 ? 0 : Math.Round(tick.Max(), 2),
+            Q(draw, 0.5), Q(draw, 0.95), draw.Count == 0 ? 0 : Math.Round(draw.Max(), 2), frames.Conversions, Math.Round(frames.Frames.PeakBytes / 1048576.0, 1),
+            Math.Round(r.Images.PeakBytes / 1048576.0, 1), Math.Round(r.Frames.PeakBytes / 1048576.0, 1),
+            Math.Round(heapPeak / 1048576.0, 1), Math.Round(GC.GetTotalMemory(false) / 1048576.0, 1), wasmPeak > 0 ? Math.Round(wasmPeak / 1048576.0, 1) : -1,
+            js.Length > 0 && js[0] > 0 ? Math.Round(js[0] / 1048576.0, 1) : -1,
+            System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription + " " + System.Runtime.InteropServices.RuntimeInformation.OSDescription);
+    }
+
+    /// <summary>The Web Audio path end to end: Show (frame sound cues) on a manual clock stepped at 16 ms, so cues are on time; reports
+    /// what the sinks did. Audible output is not measured.</summary>
+    async Task AudioCheck()
+    {
+        try
+        {
+            if (host != null) await host.DisposeAsync();
+            var clock = new ManualClock();
+            host = new BlazorAgentHost(new JSBrowserBridge(), clock: clock, ownsBridge: true);
+            await host.StartAsync();
+            string unlocked = host.Audio.Unlock();
+            await Task.Delay(100);
+            var agent = host.Load(audioBytes!, audioFile, SeededTrace.Options(1));
+            agent.IdleEnabled = false;
+            var statuses = new List<string>();
+            agent.Show();
+            for (int i = 0; i < 300; i++) { clock.Advance(16); host.Tick(); if (agent.Audio.Player?.Status is { } s && (statuses.Count == 0 || statuses[^1] != s)) statuses.Add(s); }
+            agent.Play(agent.Animations.FirstOrDefault(a => a == "Hide") ?? agent.Animations[0]);
+            for (int i = 0; i < 300; i++) { clock.Advance(16); host.Tick(); if (agent.Audio.Player?.Status is { } s && statuses[^1] != s) statuses.Add(s); }
+            var before = host.Audio.Statistics;
+            agent.StopAll(); host.Tick();
+            host.Unload(agent);
+            var after = host.Audio.Statistics;
+            result = string.Join("\n", new[] { $"unlock: {unlocked}; state now {host.Audio.State}", $"during: {before}", $"after unload: {after}" }
+                .Concat(host.AudioStatus.Take(6)).Concat(statuses.Take(6).Select(s => "player: " + s)));
+        }
+        catch (Exception ex) { result = "FAILED: " + ex; }
+    }
+
+    public async ValueTask DisposeAsync() { if (host != null) await host.DisposeAsync(); }
+}

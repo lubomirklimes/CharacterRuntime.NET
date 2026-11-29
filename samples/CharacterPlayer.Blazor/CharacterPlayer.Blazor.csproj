@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
+  <!-- CharacterPlayer.Blazor: the standalone browser player over CharacterRuntime.Blazor only (static WebAssembly site, no server
+       logic). Characters come from a local file input or a URL of the site itself; nothing is uploaded. Published trimmed:
+       dotnet publish samples/CharacterPlayer.Blazor -c Release; serve bin/Release/net10.0/publish/wwwroot with any static HTTP server. -->
+  <PropertyGroup>
+    <OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
+    <BlazorWebAssemblyLoadAllGlobalizationData>false</BlazorWebAssemblyLoadAllGlobalizationData>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="10.0.15" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.DevServer" Version="10.0.15" PrivateAssets="all" />
+    <ProjectReference Include="../../src/CharacterRuntime.Blazor/CharacterRuntime.Blazor.csproj" />
+  </ItemGroup>
+</Project>
