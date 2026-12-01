@@ -168,8 +168,10 @@ public sealed class WebAudioSink : IAudioSink
     public string Role { get; }
     /// <summary>What happened to the latest cue.</summary>
     public string Status { get; private set; } = "No sound yet.";
-    /// <summary>True while a start waits for the browser to decode the clip.</summary>
-    public bool IsPending { get; private set; }
+    /// <summary>True while a start waits for the browser to decode the clip. It turns false only after the start was issued or the cue
+    /// skipped, so a host on another thread that sees false also sees the outcome.</summary>
+    public bool IsPending { get => Volatile.Read(ref isPending); private set => Volatile.Write(ref isPending, value); }
+    bool isPending;
 
     public void Play(WaveAudio clip, double offsetMs)
     {
@@ -192,12 +194,15 @@ public sealed class WebAudioSink : IAudioSink
         pending.ContinueWith(t =>
         {
             if (token != generation || disposed || audio.Disposed) return;
+            if (!t.IsCompletedSuccessfully || !t.Result) Skip($"{Role}: the browser could not decode {clip.CodecName}; cue skipped.");
+            else
+            {
+                // The decoding delay is added so the sound stays where the runtime clock is (as the Windows sink does for MediaOpened).
+                double offset = offsetMs + Math.Max(0, audio.Bridge.Now() - requested);
+                if (offset >= clip.DurationMs) Skip($"{Role}: decoded too late ({offset:0} ms); cue skipped.");
+                else Start(id, clip, offset);
+            }
             IsPending = false;
-            if (!t.IsCompletedSuccessfully || !t.Result) { Skip($"{Role}: the browser could not decode {clip.CodecName}; cue skipped."); return; }
-            // The decoding delay is added so the sound stays where the runtime clock is (as the Windows sink does for MediaOpened).
-            double offset = offsetMs + Math.Max(0, audio.Bridge.Now() - requested);
-            if (offset >= clip.DurationMs) { Skip($"{Role}: decoded too late ({offset:0} ms); cue skipped."); return; }
-            Start(id, clip, offset);
         }, CurrentScheduler());
     }
     void Start(int id, WaveAudio clip, double offsetMs)
