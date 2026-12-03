@@ -226,6 +226,24 @@ public sealed class BoundProgramTests
         Assert.True(parallel.Branches[0].WriteSet[0].IsReference);
     }
 
+    // The program of LabelsResolveToTheirScope with an Exit Sub inside the Branch: whatever the source's line ends, it is invalid-exit
+    // (CharacterScript.md §7.2, §9.4) at the Exit Sub, and nothing else is reported.
+    [Theory]
+    [InlineData("\n")]
+    [InlineData("\r\n")]
+    public void ExitSubInsideABranchIsRefusedWithEitherLineEnd(string lineEnd)
+    {
+        string[] lines =
+        [
+            "Public Sub Main()", "On Error GoTo Failed", "Parallel", "Branch", "On Error GoTo Inner", "Sleep 2", "Exit Sub",
+            "Inner:", "Resume Next", "Branch", "Sleep 3", "End Parallel", "Exit Sub", "Failed:", "Resume Done", "Done:", "End Sub",
+        ];
+        var diagnostics = Diagnostics(string.Join(lineEnd, lines) + lineEnd);
+        var exit = Assert.Single(diagnostics);
+        Assert.Equal("invalid-exit", exit.Code);
+        Assert.Equal(8, exit.Span.StartLine);   // after the version line the test support adds
+    }
+
     [Fact]
     public void LabelsResolveToTheirScope()
     {
@@ -237,7 +255,7 @@ public sealed class BoundProgramTests
                 Branch
                     On Error GoTo Inner
                     Sleep 2
-                    Exit Sub
+                    Sleep 4
             Inner:
                     Resume Next
                 Branch
@@ -248,7 +266,7 @@ public sealed class BoundProgramTests
                 Resume Done
             Done:
             End Sub
-            """.Replace("        Exit Sub\nInner", "        Sleep 4\nInner"));
+            """);
         var body = program.Entry("Main")!.Body!;
         var onError = (BoundOnError)body.Statements[0];
         Assert.Same(body, onError.Label!.Block);
