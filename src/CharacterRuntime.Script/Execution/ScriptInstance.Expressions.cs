@@ -185,7 +185,7 @@ internal sealed partial class ScriptInstance
         if (IsOrdinary(member)) Lease(act.Fiber, target);
         var context = act.Context;
         var operation = Host.Invoke(context, target, member, args);
-        if (operation.IsPending) await act.Fiber.Block(new OperationWait(operation));
+        if (operation.IsPending) await act.Fiber.Block(new OperationWait(operation, member.IsHostCall));
         switch (operation.State)
         {
             case ScriptOperationState.Failed:

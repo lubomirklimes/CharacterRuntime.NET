@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
-  <!-- CharacterPlayer.Blazor: the standalone browser player over CharacterRuntime.Blazor only (static WebAssembly site, no server
-       logic). Characters come from a local file input or a URL of the site itself; nothing is uploaded. Published trimmed:
+  <!-- CharacterPlayer.Blazor: the standalone browser player over CharacterRuntime.Blazor and the portable Script, Pack and ScriptPack
+       modules (static WebAssembly site, no server logic). Characters, packages and scripts come from a local file input or a URL of the
+       site itself; nothing is uploaded. Published trimmed:
        dotnet publish samples/CharacterPlayer.Blazor -c Release; serve bin/Release/net10.0/publish/wwwroot with any static HTTP server. -->
   <PropertyGroup>
     <OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
@@ -12,5 +13,16 @@
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="10.0.15" />
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.DevServer" Version="10.0.15" PrivateAssets="all" />
     <ProjectReference Include="../../src/CharacterRuntime.Blazor/CharacterRuntime.Blazor.csproj" />
+    <ProjectReference Include="../../src/CharacterRuntime.Script/CharacterRuntime.Script.csproj" />
+    <ProjectReference Include="../../src/CharacterRuntime.Pack/CharacterRuntime.Pack.csproj" />
+    <ProjectReference Include="../../src/CharacterRuntime.ScriptPack/CharacterRuntime.ScriptPack.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Bundled script examples: linked from the conformance examples (not copied); listed by ScriptExamples. -->
+    <EmbeddedResource Include="../../conformance/examples/script/01-introduction.charscript" Link="Examples/01-introduction.charscript" LogicalName="Examples/01-introduction.charscript" />
+    <EmbeddedResource Include="../../conformance/examples/script/07-dialogue.charscript" Link="Examples/07-dialogue.charscript" LogicalName="Examples/07-dialogue.charscript" />
+    <EmbeddedResource Include="../../conformance/examples/script/08-parallel.charscript" Link="Examples/08-parallel.charscript" LogicalName="Examples/08-parallel.charscript" />
+    <EmbeddedResource Include="../../conformance/examples/script/10-character-events.charscript" Link="Examples/10-character-events.charscript" LogicalName="Examples/10-character-events.charscript" />
+    <EmbeddedResource Include="../../conformance/examples/script/18-movement-path.charscript" Link="Examples/18-movement-path.charscript" LogicalName="Examples/18-movement-path.charscript" />
   </ItemGroup>
 </Project>

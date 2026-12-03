@@ -629,6 +629,9 @@ public sealed class AnimationScheduler
                 // A held animation may be released before this frame ends (same check as at the top, so coarse and fine host ticks agree).
                 if (ReleaseDue(a, now, floor)) continue;
             }
+            // Leaving the frame (branch draw, exit transition, exit-cycle) happens at its end, also when it was entered in this same pass
+            // (Runtime.md §2: coarse and fine host ticks give the same logical times).
+            double leave = deadline;
             var current = a.Frames[frame]; int next = frame + 1; bool drew = false;
             // Exit paths: an in-range exit target jumps; -2 continues with the ordinary branch rule; -1, values below -2 and
             // out-of-range targets end the path. Normal playback: the branch rule.
@@ -637,7 +640,7 @@ public sealed class AnimationScheduler
             else if (BranchSelection.Samples(current.Branches))
             {
                 int sample = random.NextPercent(); drew = true;
-                if (sample is < 0 or >= 100) { FailActive(time, "Invalid random sample.", RequestFailureCodes.RandomSample); continue; }
+                if (sample is < 0 or >= 100) { FailActive(leave, "Invalid random sample.", RequestFailureCodes.RandomSample); continue; }
                 next = BranchSelection.Next(current.Branches, sample, frame, a.Frames.Count);
             }
             if (exitPath && next < a.Frames.Count)
@@ -646,7 +649,7 @@ public sealed class AnimationScheduler
                 if (!exitVisited.Add(next) || ++exitSteps > ExitPathLimit)
                 {
                     // Never reproduce the native exit-cycle hang: end the path here and report it.
-                    Emit(time, "exit-cycle", $"Exit path of {a.Name} ended at frame {frame + 1}: " +
+                    Emit(leave, "exit-cycle", $"Exit path of {a.Name} ended at frame {frame + 1}: " +
                         (exitSteps > ExitPathLimit ? $"more than {ExitPathLimit} exit transitions." : $"frame {next + 1} repeats without a random branch (cycle)."), animation, frame);
                     next = a.Frames.Count;
                 }

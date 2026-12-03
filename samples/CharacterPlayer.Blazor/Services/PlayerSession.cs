@@ -5,11 +5,17 @@ using CharacterRuntime.Core;
 
 namespace CharacterPlayer.Blazor.Services;
 
-/// <summary>One opened character.</summary>
-public sealed record CharacterItem(CharacterAgent Agent, string FileName, long Bytes, double LoadMs)
+/// <summary>Where a listed character comes from: an opened file, a Package (loaded by the user), or a Script (loaded by the running
+/// script through <c>LoadCharacter</c>; the script owns it).</summary>
+public enum CharacterOrigin { File, Package, Script }
+
+/// <summary>One character of the list.</summary>
+public sealed record CharacterItem(CharacterAgent Agent, string FileName, long Bytes, double LoadMs, CharacterOrigin Origin = CharacterOrigin.File, string? Label = null)
 {
     public string Format => $"{Agent.Diagnostics.Format} {Agent.Diagnostics.Version}";
-    public override string ToString() => $"{Agent.Name} ({FileName})";
+    /// <summary>The name shown in the list: the character's name, or for a Package character "Name (package-id/char-id)".</summary>
+    public string DisplayName => Label ?? Agent.Name;
+    public override string ToString() => Origin == CharacterOrigin.File ? $"{Agent.Name} ({FileName})" : DisplayName;
 }
 
 /// <summary>One row of the event log.</summary>
@@ -43,7 +49,11 @@ public sealed class PlayerSession
     public bool ShowWhenOpened { get; set; } = true;
     public double StageWidth { get; set; } = 720;
     public double StageHeight { get; set; } = 480;
-    public string LastAction { get; private set; } = "Open an ACS character (2.x or 1.5) with Open….";
+    public string LastAction { get; set; } = "Open an ACS character (2.x or 1.5) or a Package with Open….";
+    /// <summary>The seed of each character the player creates (fixed in tests).</summary>
+    public Func<long> Seed { get; set; } = () => Environment.TickCount64;
+    /// <summary>Why a character cannot be removed now (null: it can); set by <see cref="PlayerRuntime"/> from the script state.</summary>
+    public Func<CharacterItem, string?>? RemoveGuard { get; set; }
     public IReadOnlyList<EventRow> Rows => rows;
     public IReadOnlyList<AgentRequest> Requests => requests;
     /// <summary>Raised after a tick added rows (the page re-renders at a bounded rate).</summary>
@@ -54,16 +64,54 @@ public sealed class PlayerSession
     {
         var sw = Stopwatch.StartNew();
         var counted = new CountingStream(stream);
-        var agent = await Host.LoadAsync(counted, fileName, new AgentOptions { InitialPosition = Place(), Seed = Environment.TickCount64 }, cancellation: cancellation);
+        var agent = await Host.LoadAsync(counted, fileName, CharacterOptions(), cancellation: cancellation);
         if (bytes <= 0) bytes = counted.Count;
         double ms = Math.Round(sw.Elapsed.TotalMilliseconds, 1);
+        return Added(new CharacterItem(agent, fileName, bytes, ms));
+    }
+
+    /// <summary>The player's normal options of a character it creates (the platform host adds its clock, audio and speech).</summary>
+    public AgentOptions CharacterOptions() => new() { InitialPosition = Place(), Seed = Seed() };
+
+    /// <summary>Presents a character of a Package (<c>pack.OpenCharacter(id)</c>) like an opened file; the player owns it, so it stays
+    /// when the package is closed (its bytes belong to the character, CharacterPack.md §12).</summary>
+    /// <param name="fileName">"package-id/char-id".</param>
+    /// <param name="name">The manifest's name of the character (null: the character's own name).</param>
+    public CharacterItem AddFromPackage(ICharacterSource source, string fileName, string? name, long bytes)
+    {
+        var sw = Stopwatch.StartNew();
+        var agent = Host.Add(CharacterRuntime.Core.Agent.Create(source, Host.Options(CharacterOptions())));
+        return Added(new CharacterItem(agent, fileName, bytes, Math.Round(sw.Elapsed.TotalMilliseconds, 1), CharacterOrigin.Package, $"{name ?? agent.Name} ({fileName})"));
+    }
+
+    CharacterItem Added(CharacterItem item)
+    {
+        var agent = item.Agent;
         agent.SpeechEnabled = true; // speech audio on for every opened character (as CharacterPlayer.Wpf; characters without a TTS block would otherwise be silent)
         Fit(agent);
-        var item = new CharacterItem(agent, fileName, bytes, ms);
         characters.Add(item); Selected = item;
         if (ShowWhenOpened) Track(agent.Show());
-        LastAction = $"Opened {item} — {item.Format}, {agent.Character.Width}×{agent.Character.Height}, {agent.Animations.Count} animations, {bytes / 1024.0:0} KiB in {ms:0} ms.";
+        LastAction = $"Opened {item} — {item.Format}, {agent.Character.Width}×{agent.Character.Height}, {agent.Animations.Count} animations, {item.Bytes / 1024.0:0} KiB in {item.LoadMs:0} ms.";
         return item;
+    }
+
+    /// <summary>Lists a character the running script loaded (already presented by the host; the script positions and shows it).</summary>
+    public CharacterItem AddScriptCharacter(CharacterAgent agent, string id)
+    {
+        agent.SpeechEnabled = true;
+        var item = new CharacterItem(agent, id, 0, 0, CharacterOrigin.Script, $"{id} (script)");
+        characters.Add(item);
+        Selected ??= item;
+        return item;
+    }
+
+    /// <summary>Removes the list entry of a script character the script host unloaded (the host already removed the agent).</summary>
+    public void RemoveScriptCharacter(CharacterAgent agent)
+    {
+        var item = characters.FirstOrDefault(c => ReferenceEquals(c.Agent, agent));
+        if (item == null) return;
+        characters.Remove(item);
+        if (ReferenceEquals(Selected, item)) Selected = characters.LastOrDefault();
     }
     AgentPoint Place() => new(20 + characters.Count * 150 % Math.Max(150, StageWidth - 140), 60);
     /// <summary>A character larger than the stage opens at the largest quarter-step scale that fits (as CharacterPlayer.Wpf).</summary>
@@ -72,8 +120,11 @@ public sealed class PlayerSession
         double fit = Math.Min((StageWidth - 20) / agent.Character.Width, (StageHeight - 60) / agent.Character.Height);
         if (fit < 1) agent.Scale = Math.Max(0.25, Math.Floor(fit * 4) / 4);
     }
+    /// <summary>Why <paramref name="item"/> cannot be removed now, or null.</summary>
+    public string? RemoveBlockedReason(CharacterItem item) => RemoveGuard?.Invoke(item);
     public void Remove(CharacterItem item)
     {
+        if (RemoveBlockedReason(item) is { } reason) { LastAction = $"{item} cannot be removed: {reason}."; return; }
         if (!characters.Remove(item)) return;
         Host.Unload(item.Agent);
         if (ReferenceEquals(Selected, item)) Selected = characters.LastOrDefault();
@@ -102,20 +153,29 @@ public sealed class PlayerSession
         try { action(agent); LastAction = $"{agent.Name}.{code}"; }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or ObjectDisposedException) { LastAction = $"{agent.Name}.{code} refused: {ex.Message}"; }
     }
-    void Track(AgentRequest request) { requests.Add(request); if (requests.Count > MaxRequests) requests.RemoveAt(0); }
+    /// <summary>Adds a request to the request list (manual commands, and requests a script submitted).</summary>
+    public void Track(AgentRequest request) { requests.Add(request); if (requests.Count > MaxRequests) requests.RemoveAt(0); }
     static string Short(string text) => text.Length > 30 ? text[..30] + "…" : text;
     static string Invariant(FormattableString s) => s.ToString(CultureInfo.InvariantCulture);
 
     public void ClearLog() { rows.Clear(); requests.RemoveAll(r => r.IsTerminal); }
 
-    void Record(IReadOnlyList<AgentEvent> events)
+    /// <summary>Adds a row of the player itself (package and script lifecycle notes) to the event log.</summary>
+    public void Note(string who, string text)
+    {
+        rows.Add(new(++sequence, Host.Clock.NowMs, who, "Player", text, false));
+        if (rows.Count > MaxRows) rows.RemoveRange(0, rows.Count - MaxRows);
+    }
+
+    /// <summary>Logs runtime events: those of the host's own tick (subscribed) and those the script host's advance returned.</summary>
+    public void Record(IReadOnlyList<AgentEvent> events)
     {
         if (events.Count == 0) return;
         foreach (var e in events)
         {
             bool detail = e is FrameChangedEvent or SoundCueEvent or MouthChangedEvent or SpeechWordEvent or BalloonChangedEvent;
             if (detail && !LogDetails) continue;
-            string agent = characters.FirstOrDefault(c => c.Agent.Id == e.AgentId)?.Agent.Name ?? $"#{e.AgentId}";
+            string agent = characters.FirstOrDefault(c => c.Agent.Id == e.AgentId)?.DisplayName ?? $"#{e.AgentId}";
             rows.Add(new(++sequence, e.TimeMs, agent, e.GetType().Name.Replace("Event", ""), e.Describe(), detail));
         }
         if (rows.Count > MaxRows) rows.RemoveRange(0, rows.Count - MaxRows);

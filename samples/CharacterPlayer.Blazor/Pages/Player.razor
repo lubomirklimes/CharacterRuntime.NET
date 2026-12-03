@@ -7,10 +7,10 @@
 
 <header class="toolbar">
     <strong class="brand">CharacterPlayer</strong>
-    <label class="button primary" title="Open local ACS characters (2.x or 1.5); they stay in this browser">
-        Open…<InputFile OnChange="OpenFiles" multiple accept=".acs,.ACS" class="hidden-input" />
+    <label class="button primary" title="Open local ACS characters (2.x or 1.5) or a Package (.charpack); they stay in this browser">
+        Open…<InputFile OnChange="OpenFiles" multiple accept=".acs,.ACS,.charpack,.CHARPACK" class="hidden-input" />
     </label>
-    <button @onclick="RemoveSelected" disabled="@(session?.Selected == null)" title="Unload the selected character">Remove</button>
+    <button @onclick="RemoveSelected" disabled="@(session?.Selected == null || RemoveBlocked != null)" title="@(RemoveBlocked ?? "Unload the selected character")">Remove</button>
     <span class="sep"></span>
     <button @onclick="() => session!.Show(fast)" disabled="@NoAgent">Show</button>
     <button @onclick="() => session!.Hide(fast)" disabled="@NoAgent">Hide</button>
@@ -37,10 +37,10 @@
             @foreach (var c in session?.Characters ?? [])
             {
                 <li class="@(ReferenceEquals(c, session!.Selected) ? "selected" : "")" @onclick="() => Select(c)" title="@c.FileName">
-                    <span>@c.Agent.Name</span><small>@c.Format · @c.Agent.Visibility</small>
+                    <span>@c.DisplayName</span><small>@c.Format · @c.Agent.Visibility@(c.Origin == CharacterOrigin.File ? "" : c.Origin == CharacterOrigin.Script ? " · script" : " · package")</small>
                 </li>
             }
-            @if (session?.Characters.Count == 0) { <li class="empty">No character. Open an .acs file.</li> }
+            @if (session?.Characters.Count == 0) { <li class="empty">No character. Open an .acs file or a Package.</li> }
         </ul>
         @if (Agent is { } a)
         {
@@ -72,19 +72,37 @@
         }
         <p class="status" id="status">@session?.LastAction</p>
         <div class="log-head">
-            <h2>Events</h2>
-            <label class="check"><input type="checkbox" @bind="LogDetails" /> frames, sounds, mouth, words</label>
-            <button @onclick="() => session!.ClearLog()" disabled="@(session == null)">Clear</button>
-        </div>
-        <div class="log" id="event-log">
-            @if (session != null)
+            <nav class="tabs">
+                <button class="tab @(tab == Tab.Events ? "active" : "")" @onclick="() => tab = Tab.Events" title="Runtime events of every character">Events</button>
+                <button class="tab @(tab == Tab.Script ? "active" : "")" @onclick="() => tab = Tab.Script" title="CharacterScript: edit, validate and run a Script">Script <small>@runtime?.Script.Status</small></button>
+                <button class="tab @(tab == Tab.Package ? "active" : "")" @onclick="() => tab = Tab.Package" title="The open Package (.charpack)">Package <small>@(runtime?.Package.Opened != null ? runtime.Package.Status : "")</small></button>
+            </nav>
+            @if (tab == Tab.Events)
             {
-                @foreach (var row in session.Rows.Skip(Math.Max(0, session.Rows.Count - PlayerSession.ShownRows)).Reverse())
-                {
-                    <div class="row @(row.Detail ? "detail" : "") kind-@row.Kind"><span class="who">@row.Agent</span>@row.Text</div>
-                }
+                <label class="check"><input type="checkbox" @bind="LogDetails" /> frames, sounds, mouth, words</label>
+                <button @onclick="() => session!.ClearLog()" disabled="@(session == null)">Clear</button>
             }
         </div>
+        @if (tab == Tab.Events)
+        {
+            <div class="log" id="event-log">
+                @if (session != null)
+                {
+                    @foreach (var row in session.Rows.Skip(Math.Max(0, session.Rows.Count - PlayerSession.ShownRows)).Reverse())
+                    {
+                        <div class="row @(row.Detail ? "detail" : "") kind-@row.Kind"><span class="who">@row.Agent</span>@row.Text</div>
+                    }
+                }
+            </div>
+        }
+        else if (runtime != null && tab == Tab.Script)
+        {
+            <ScriptPanel Runtime="runtime" />
+        }
+        else if (runtime != null)
+        {
+            <PackagePanel Runtime="runtime" ScriptOpened="() => tab = Tab.Script" />
+        }
     </section>
 
     <section class="panel right">

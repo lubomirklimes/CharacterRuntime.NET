@@ -30,6 +30,16 @@ public static partial class ScriptSuite
             if (!ScriptRunKindFacts.HasHostInput(s.Input)) failures.AddRange(UnawaitedSoundCues(map).Select(f => s.Id + ": " + f));
             list.Add(new Definition(s.Id, s.Group, "script-run", s.Title, s.Rules, s.Input, result));
         }
+        foreach (var s in ScriptScenarios.Semantics())
+        {
+            object? result;
+            try { result = ConformanceRunner.ExecuteGuarded("script-semantic", s.Input, name => Inputs[name]); }
+            catch (Exception ex) { failures.Add($"{s.Id}: {ex.GetType().Name} {ex.Message}"); continue; }
+            var map = (IReadOnlyDictionary<string, object?>)result!;
+            if (map.ContainsKey("runnerError")) { failures.Add($"{s.Id}: runner error {Canonical.Serialize(result)}"); continue; }
+            failures.AddRange(ScriptScenarios.Check(s, map).Select(f => s.Id + ": " + f));
+            list.Add(new Definition(s.Id, s.Group, "script-semantic", s.Title, s.Rules, s.Input, result));
+        }
         var results = list.Where(d => d.Kind == "script-run").ToDictionary(d => d.Id, d => (IReadOnlyDictionary<string, object?>)d.Expected!, StringComparer.Ordinal);
         foreach (var (queued, scripted) in ScriptScenarios.Twins)
             if (results.TryGetValue(queued, out var q) && results.TryGetValue(scripted, out var r) && TwinDifference(q, r) is { } difference)

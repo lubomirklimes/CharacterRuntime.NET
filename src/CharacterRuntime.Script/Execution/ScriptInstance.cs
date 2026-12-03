@@ -185,6 +185,7 @@ internal sealed partial class ScriptInstance
                 budgetStopped = [];
                 if (fiber.State == FiberState.Waiting && fiber.Wait is BudgetWait) { Resume(fiber); progressed = true; }
                 budgetStopped.AddRange(rest);
+                if (ContinueHeld()) progressed = true;
                 continue;
             }
             if (round is null)
@@ -201,6 +202,8 @@ internal sealed partial class ScriptInstance
             if (!IsRunnable(next)) continue;
             Resume(next);
             progressed = true;
+            // a Parallel held by a suspension continues as soon as the branch it was starting has blocked (§16.6)
+            ContinueHeld();
         }
         round = null;   // the debugger suspended the instance: its next settle starts a new round, as before
         return progressed;
@@ -472,6 +475,7 @@ internal sealed partial class ScriptInstance
     {
         if (IsEnded) return;
         IsEnded = true;
+        pauseRequested = false;
         endingExecution = executing;
         foreach (var e in executions.ToArray()) CancelExecution(e, ended: true);
         ClearQueue();
@@ -497,8 +501,10 @@ internal sealed partial class ScriptInstance
             Host.InstanceEnded(this);
         }
         // waiting fibers were unwound by the cancellation; those that waited for running work are resumed here
+        pauseRequested = false;
         ReleaseSuspension();
         Settle();
+        held.Clear();
         IsDisposed = true;
         Account.Close();
     }

@@ -149,7 +149,7 @@ public sealed class HostingTests
             string file = Path.Combine(dir, "Runtime.acs"); File.WriteAllBytes(file, CharacterRuntime.Tests.RuntimeCharacter.Bytes());
             var first = await window.Model.OpenAsync(file);
             var second = await window.Model.OpenAsync(file);
-            void Tick(int n = 1) { for (int i = 0; i < n; i++) { clock.Advance(20); wpf.Tick(); } }
+            void Tick(int n = 1) { for (int i = 0; i < n; i++) PlayerHarness.Frame(window.Model, 20); }
             Tick(40); await Sta.Idle();
             Assert.Equal(Visibility.Collapsed, window.StageHint.Visibility);
             Assert.Equal(2, wpf.Stage.Views.Count);
@@ -252,11 +252,11 @@ public sealed class HostingTests
     public void ThePlayerReferencesOnlyTheRuntimeLibraries()
     {
         var xml = XDocument.Load(Path.Combine(Root(), "samples", "CharacterPlayer.Wpf", "CharacterPlayer.Wpf.csproj"));
-        Assert.Equal(["CharacterRuntime.Wpf"], xml.Descendants("ProjectReference").Select(r => Path.GetFileNameWithoutExtension(r.Attribute("Include")!.Value.Replace('\\', '/'))).ToArray());
+        Assert.Equal(["CharacterRuntime.Wpf", "CharacterRuntime.Script", "CharacterRuntime.Pack", "CharacterRuntime.ScriptPack"], xml.Descendants("ProjectReference").Select(r => Path.GetFileNameWithoutExtension(r.Attribute("Include")!.Value.Replace('\\', '/'))).ToArray());
         Assert.Empty(xml.Descendants("PackageReference"));
         var refs = typeof(MainViewModel).Assembly.GetReferencedAssemblies().Select(r => r.Name!).ToArray();
         Assert.DoesNotContain(refs, r => r.StartsWith("AgentStudio", StringComparison.Ordinal) || r.StartsWith("CharacterStudio", StringComparison.Ordinal));
-        Assert.All(refs.Where(r => r.StartsWith("CharacterRuntime.")), r => Assert.True(r is "CharacterRuntime.Acs" or "CharacterRuntime.Core" or "CharacterRuntime.Wpf", r));
+        Assert.All(refs.Where(r => r.StartsWith("CharacterRuntime.")), r => Assert.True(r is "CharacterRuntime.Acs" or "CharacterRuntime.Core" or "CharacterRuntime.Wpf" or "CharacterRuntime.Script" or "CharacterRuntime.Pack" or "CharacterRuntime.ScriptPack", r));
         foreach (string file in Directory.GetFiles(Path.Combine(Root(), "samples", "CharacterPlayer.Wpf"), "*.*", SearchOption.AllDirectories)
                      .Where(f => (f.EndsWith(".cs") || f.EndsWith(".xaml")) && !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}")))
         {
@@ -265,6 +265,9 @@ public sealed class HostingTests
             // No second scheduler, timer-driven playback, compositor or speech engine in the player.
             Assert.False(text.Contains("AcsScheduler.Create(") || text.Contains("new AnimationScheduler(") || text.Contains(".DrainEvents()") || text.Contains("BindingFlags.NonPublic")
                 || text.Contains("new Compositor(") || text.Contains("new CharacterResources(") || text.Contains("SpeechSynthesizer") || text.Contains("new RenderTick("), file);
+            // Logical time moves only through ScriptHost.Advance: the player never sets the clock or advances the agent host itself, and
+            // never unzips a package or parses a script itself.
+            Assert.False(Regex.IsMatch(text, @"\.(Advance|Set)\(\s*\d|Clock\.Advance\(|(?<!Script)Host\.Advance\(|ZipArchive|JsonDocument"), file);
         }
         Assert.DoesNotContain(AppDomain.CurrentDomain.GetAssemblies(), a => (a.GetName().Name ?? "").StartsWith("AgentStudio.", StringComparison.Ordinal));
     }

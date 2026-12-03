@@ -59,12 +59,21 @@ internal static class LanguageTags
     /// <summary>True for <c>und</c> in any case (CharacterPack.md §6.2: not allowed as a variant language).</summary>
     public static bool IsUndetermined(string tag) => string.Equals(tag, "und", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Tags are compared ignoring ASCII case (§6.2).</summary>
-    public static bool AreEqual(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+    /// <summary>Tags are compared ignoring ASCII case only (§6.2): no Unicode case folding.</summary>
+    public static bool AreEqual(string? a, string? b)
+    {
+        if (a == null || b == null) return a == b;
+        if (a.Length != b.Length) return false;
+        for (int i = 0; i < a.Length; i++)
+            if (a[i] != b[i] && AsciiLower(a[i]) != AsciiLower(b[i])) return false;
+        return true;
+    }
+
+    static char AsciiLower(char c) => c is >= 'A' and <= 'Z' ? (char)(c + 32) : c;
 
     /// <summary>The RFC 4647 §3.4 lookup of one preferred tag among <paramref name="available"/>: the tag itself, then repeatedly the tag
     /// with its last subtag removed (and a single-character subtag left at the end removed with it), compared ignoring case. A wildcard
-    /// <c>*</c> matches nothing (lookup ignores it). Returns the index of the match or −1.</summary>
+    /// <c>*</c> and a range that shrinks to nothing match nothing. Returns the index of the match or −1.</summary>
     public static int Lookup(string preferred, IReadOnlyList<string> available)
     {
         if (string.IsNullOrEmpty(preferred) || preferred == "*") return -1;
@@ -77,6 +86,8 @@ internal static class LanguageTags
             range = range[..dash];
             int previous = range.LastIndexOf('-');
             if (previous >= 0 && range.Length - previous - 1 == 1) range = range[..previous];
+            // A malformed tag ("-", "-cs") shrinks to nothing: it matches no variant, in particular not a language-neutral one (§9).
+            if (range.Length == 0) return -1;
         }
     }
 }

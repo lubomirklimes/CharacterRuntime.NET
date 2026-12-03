@@ -12,8 +12,8 @@ namespace CharacterRuntime.Tests;
 /// <summary>
 /// Architecture rules, checked from the project files, the compiled runtime assemblies and the sources:
 /// CharacterRuntime.Core → CharacterRuntime.Acs; CharacterRuntime.Wpf → CharacterRuntime.Core; CharacterRuntime.Blazor → CharacterRuntime.Core;
-/// the conformance runner → CharacterRuntime.Acs, CharacterRuntime.Core; CharacterPlayer.Wpf → CharacterRuntime.Wpf only and
-/// CharacterPlayer.Blazor → CharacterRuntime.Blazor only; the optional CharacterRuntime.Script → CharacterRuntime.Core,
+/// the conformance runner → CharacterRuntime.Acs, CharacterRuntime.Core; CharacterPlayer.Wpf → CharacterRuntime.Wpf and
+/// CharacterPlayer.Blazor → CharacterRuntime.Blazor, each plus the optional Script, Pack and ScriptPack modules; the optional CharacterRuntime.Script → CharacterRuntime.Core,
 /// CharacterRuntime.Pack → CharacterRuntime.Acs, CharacterRuntime.Core and the pack bridge CharacterRuntime.ScriptPack → both (Script and
 /// Pack never reference each other, and the BASIC core of Script references no runtime type); no cycles; no edge to an editor project; no production
 /// packages except the documented Microsoft ones; no stale projects or namespaces.
@@ -66,9 +66,10 @@ public sealed class ArchitectureTests
         // The conformance runner is a runtime library (the runtime and the optional modules it runs suites for; no editor library).
         Assert.Equal(["CharacterRuntime.Acs", "CharacterRuntime.Core", "CharacterRuntime.Pack", "CharacterRuntime.Script", "CharacterRuntime.ScriptPack"],
             g["CharacterRuntime.Conformance"]);
-        Assert.Equal(["CharacterRuntime.Wpf"], g["CharacterPlayer.Wpf"]);
+        // The reference players: their platform adapter plus the optional script and package modules (no other runtime project).
+        Assert.Equal(["CharacterRuntime.Pack", "CharacterRuntime.Script", "CharacterRuntime.ScriptPack", "CharacterRuntime.Wpf"], g["CharacterPlayer.Wpf"]);
         Assert.Equal(["CharacterRuntime.Core"], g["CharacterRuntime.Blazor"]);
-        Assert.Equal(["CharacterRuntime.Blazor"], g["CharacterPlayer.Blazor"]);
+        Assert.Equal(["CharacterRuntime.Blazor", "CharacterRuntime.Pack", "CharacterRuntime.Script", "CharacterRuntime.ScriptPack"], g["CharacterPlayer.Blazor"]);
         // The optional modules: Script and Pack are independent of each other; only the pack bridge joins them.
         Assert.Equal(["CharacterRuntime.Core"], g["CharacterRuntime.Script"]);
         Assert.Equal(["CharacterRuntime.Acs", "CharacterRuntime.Core"], g["CharacterRuntime.Pack"]);

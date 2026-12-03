@@ -23,7 +23,7 @@
             <StackPanel>
               <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold"/>
               <TextBlock Foreground="{StaticResource Muted}" FontSize="11">
-                <Run Text="{Binding FormatText, Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding Visibility, Mode=OneWay}"/>
+                <Run Text="{Binding FormatText, Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding Visibility, Mode=OneWay}"/><Run Text="{Binding OriginText, Mode=OneWay}"/>
               </TextBlock>
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">

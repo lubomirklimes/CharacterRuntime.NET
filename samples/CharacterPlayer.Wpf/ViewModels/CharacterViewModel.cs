@@ -7,6 +7,10 @@ using CharacterRuntime.Wpf;
 
 namespace CharacterPlayer.Wpf.ViewModels;
 
+/// <summary>Where a loaded character came from: a file, a Package entry, or a script's <c>LoadCharacter</c> (a Script character, owned by its
+/// instance).</summary>
+public enum CharacterOrigin { File, Package, Script }
+
 /// <summary>
 /// One loaded character: its <see cref="CharacterAgent"/>, lists (animations, states, voices), metadata and diagnostics, session settings
 /// and the live state shown in the Now section. Settings go straight to the agent (session-only; the character file is never changed).
@@ -62,6 +66,9 @@ public sealed class CharacterViewModel : ObservableObject
     }
 
     public CharacterAgent Agent { get; }
+    public CharacterOrigin Origin { get; init; }
+    /// <summary>"package" or "script" in the character list (empty for files).</summary>
+    public string OriginText => Origin switch { CharacterOrigin.Package => " · package", CharacterOrigin.Script => " · script", _ => "" };
     public string FilePath { get; }
     public long Seed { get; }
     public string DisplayName { get => displayName; set => Set(ref displayName, value); }

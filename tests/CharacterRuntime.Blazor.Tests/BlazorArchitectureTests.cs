@@ -6,7 +6,7 @@ using Xunit;
 namespace CharacterRuntime.Blazor.Tests;
 
 /// <summary>Browser dependency rules: CharacterRuntime.Blazor → CharacterRuntime.Core only (plus Microsoft's Blazor component package);
-/// CharacterPlayer.Blazor → CharacterRuntime.Blazor only; no editor, WPF or Windows code; no second scheduler, parser or timing logic — the
+/// CharacterPlayer.Blazor → CharacterRuntime.Blazor plus the portable Script, Pack and ScriptPack modules; no editor, WPF or Windows code; no second scheduler, parser or timing logic — the
 /// JavaScript module only forwards animation frames, copies pixels, plays audio buffers and calls speechSynthesis.</summary>
 public sealed class BlazorArchitectureTests
 {
@@ -39,10 +39,10 @@ public sealed class BlazorArchitectureTests
     }
 
     [Fact]
-    public void TheBrowserPlayerReferencesOnlyTheBrowserAdapter()
+    public void TheBrowserPlayerReferencesOnlyTheBrowserAdapterAndThePortableModules()
     {
         var xml = Project("CharacterPlayer.Blazor");
-        Assert.Equal(["CharacterRuntime.Blazor"], References(xml));
+        Assert.Equal(["CharacterRuntime.Blazor", "CharacterRuntime.Pack", "CharacterRuntime.Script", "CharacterRuntime.ScriptPack"], References(xml));
         Assert.Equal(["Microsoft.AspNetCore.Components.WebAssembly 10.0.15", "Microsoft.AspNetCore.Components.WebAssembly.DevServer 10.0.15"], Packages(xml));
         Assert.Equal("Microsoft.NET.Sdk.BlazorWebAssembly", xml.Root!.Attribute("Sdk")!.Value);
         Assert.DoesNotContain("UseWPF", xml.ToString());

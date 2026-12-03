@@ -1,4 +1,5 @@
 using CharacterRuntime.Core;
+using CharacterRuntime.Script.Syntax;
 using CharacterRuntime.Script.Values;
 
 namespace CharacterRuntime.Script;
@@ -192,9 +193,34 @@ public sealed class ScriptCharacterLoadedEventArgs(ScriptHostInstance instance, 
     public CharacterAgent Agent { get; } = agent;
 }
 
-/// <summary>A variable as the debugger shows it (§16.2): scalar value, object (character name, resource id or binding name; null for
-/// <c>Nothing</c>), or the fields or elements of a record or array.</summary>
-public sealed record ScriptDebugVariable(string Name, string Type, ScriptValue? Value, string? Object, IReadOnlyList<ScriptDebugVariable>? Children);
+/// <summary>
+/// A variable as the debugger shows it (§16.6): its declared name and type, its <see cref="Category"/> (with the
+/// <see cref="Passing"/> of a parameter), its declaration, and its value — a scalar <see cref="Value"/>, an object (<see cref="Object"/>:
+/// the character name, resource id or binding name, with <see cref="ObjectKind"/> and the character's <see cref="Agent"/>; null for
+/// <c>Nothing</c>), the fields of a record (<see cref="Children"/>), or an array (<see cref="Array"/>: its dimensions and element count;
+/// read its elements in pages with <see cref="ScriptHostInstance.GetArrayElements"/>). <see cref="Children"/> of an array lists its first
+/// 1,000 elements only in the views that ask for them (<see cref="ScriptHostInstance.Frames(ScriptHostExecution)"/> and
+/// <see cref="ScriptHostInstance.ModuleVariables()"/>); it is null in the paged views. An immutable copy: it never changes.
+/// </summary>
+public sealed record ScriptDebugVariable(string Name, string Type, ScriptValue? Value, string? Object, IReadOnlyList<ScriptDebugVariable>? Children)
+{
+    /// <summary>Parameter, function result, local, <c>Static</c>, module variable, record field or array element.</summary>
+    public ScriptVariableCategory Category { get; init; }
+    /// <summary>How a parameter is passed; null for other categories.</summary>
+    public ScriptParameterPassing? Passing { get; init; }
+    /// <summary>A module variable declared <c>WithEvents</c>.</summary>
+    public bool IsWithEvents { get; init; }
+    /// <summary>The span of the declared name; null for array elements.</summary>
+    public SourceSpan? Declaration { get; init; }
+    /// <summary>The kind of the object an object variable holds; null for <c>Nothing</c> and for other values.</summary>
+    public ScriptObjectKind? ObjectKind { get; init; }
+    /// <summary>The agent of a character the variable holds, or null.</summary>
+    public CharacterAgent? Agent { get; init; }
+    /// <summary>Array metadata (§16.6) of an array variable, or null.</summary>
+    public ScriptArrayInfo? Array { get; init; }
+    internal Execution.ScriptArray? Storage { get; init; }
+    internal ScriptHostInstance? Owner { get; init; }
+}
 
-/// <summary>One frame of a call stack with its variables (§16.2), innermost first.</summary>
+/// <summary>One frame of a call stack with its variables (§16.6), innermost first.</summary>
 public sealed record ScriptDebugFrame(string Procedure, int Statement, IReadOnlyList<ScriptDebugVariable> Variables);

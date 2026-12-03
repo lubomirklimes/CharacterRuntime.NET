@@ -21,7 +21,7 @@ sealed class ScriptRunSession
     readonly string variant;
     readonly ManualClock clock = new();
     readonly List<Slot> slots = [];
-    readonly List<object?> events = [], frames = [], audio = [], calls = [], script = [];
+    readonly List<object?> events = [], frames = [], audio = [], calls = [], script = [], inspections = [];
     readonly SortedDictionary<string, object?> images = new(StringComparer.Ordinal);
     readonly Dictionary<string, ScriptHostInstance> instances = new(StringComparer.Ordinal);
     readonly Dictionary<int, ScriptHostExecution> executions = [];
@@ -65,12 +65,15 @@ sealed class ScriptRunSession
         var steps = In.List(input, "steps");
         for (int i = 0; i < steps.Count; i++) Step(i, (Input)steps[i]!);
         foreach (var slot in slots) if (slot.Images.Count > 0) images[slot.Id] = slot.Images;
-        return Obj(
+        var result = Obj(
             ("events", events), ("frames", frames), ("images", images), ("audio", audio), ("calls", calls),
             ("requests", slots.SelectMany(s => s.Requests.Values.OrderBy(r => r.Id).Select(r => (object?)Request(s, r))).ToList()),
             ("final", new SortedDictionary<string, object?>(slots.ToDictionary(s => s.Id, s => (object?)Final(s)), StringComparer.Ordinal)),
             ("end", Milli(clock.NowMs)), ("script", script),
             ("executions", executions.OrderBy(p => p.Key).Select(p => (object?)Execution(p.Value)).ToList()));
+        // §13.5 Inspection: the member exists only in fixtures with a debugInspect step
+        if (steps.Any(s => s is Input m && In.TextOrNull(m, "op") == "debugInspect")) result["inspections"] = inspections;
+        return result;
     }
 
     // ---------------------------------------------------------------- agents (CF §6.1)
@@ -254,6 +257,9 @@ sealed class ScriptRunSession
                         }
                         return;
                     }
+                case "debugSuspend": InstanceOf(step).Suspend(); return;
+                case "debugCancelSuspend": calls.Add(Obj(("step", index), ("op", op), ("result", InstanceOf(step).CancelSuspend()))); return;
+                case "debugInspect": inspections.Add(ScriptInspection.Record(index, InstanceOf(step), step, AgentName)); return;
                 case "advanceRuntime" or "run" or "runUntilIdle" or "runDue":
                     throw new ConformanceException("fixture", "Only the script steps move the clock in script-run (CF §13.5).");
             }
@@ -434,7 +440,7 @@ sealed class ScriptRunSession
                 Add("execution", (long)e.Execution!.Id); Add("branch", ListOf(e.Branch!.Select(b => (long)b))); Add("statement", (long?)e.Statement);
                 Add("number", (long)e.Error!.Number); Add("source", e.Error.Source); Add("handled", e.Handled); Add("callStack", Stack());
                 break;
-            case "script-paused": Add("execution", (long)e.Execution!.Id); Add("statement", (long?)e.Statement); Add("reason", e.Reason); Add("callStack", Stack()); break;
+            case "script-paused": Add("execution", (long)e.Execution!.Id); Add("branch", ListOf(e.Branch!.Select(b => (long)b))); Add("statement", (long?)e.Statement); Add("reason", e.Reason); Add("callStack", Stack()); break;
             case "script-ended":
                 Add("execution", (long)e.Execution!.Id); Add("status", e.Status);
                 Add("error", e.Error is { } error ? Obj(("number", (long)error.Number), ("statement", (long?)error.Statement)) : null);

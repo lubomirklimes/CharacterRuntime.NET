@@ -241,6 +241,8 @@ internal sealed partial class Binder
             case NameExpression n:
                 {
                     var symbol = Lookup(n.Identifier);
+                    Note(n.Name, symbol);
+                    if (symbol is null) NoteBuiltin(n.Name, n.Identifier);
                     switch (symbol)
                     {
                         case VariableSymbol v: v.Referenced = true; return new(new BoundVariableReference(n, v), null, null);
@@ -276,6 +278,7 @@ internal sealed partial class Binder
                         case RecordType:
                             return BindMemberAccess(m, target, null, statement: false, m) is BoundReference r ? new(r, null, null) : null;
                         case ObjectType o:
+                            Note(m.Member, MemberCatalog.Find(o, m.Member.Text));
                             if (MemberCatalog.Find(o, m.Member.Text) is not { } member)
                             {
                                 if (o.Kind == ObjectKind.Host && o.Interface is null) { Unchecked(m, o); return new(null, target, null); }
@@ -517,6 +520,7 @@ internal sealed partial class Binder
     {
         BoundVariableReference? variable = null;
         var symbol = Lookup(f.Variable.Text);
+        Note(f.Variable, symbol);
         if (symbol is VariableSymbol v)
         {
             v.Referenced = true;
@@ -606,6 +610,7 @@ internal sealed partial class Binder
         ScriptNode scopeNode = proc.Declaration;
         for (int i = contexts.Count - 1; i >= 0; i--)
             if (contexts[i].Kind == ContextKind.Branch) { scopeBlock = contexts[i].Body!; scopeNode = contexts[i].Node; break; }
+        if (proc.Labels.TryGetValue(label.Text, out var known)) Note(label, known);
         if (!proc.Labels.TryGetValue(label.Text, out var info))
         {
             Report(UnknownLabel, label, $"There is no label '{label.Text}' in this procedure (CharacterScript.md §12.2).");
@@ -724,6 +729,7 @@ internal sealed partial class Binder
     BoundStatement? BindRaiseEvent(RaiseEventStatement r)
     {
         var symbol = Lookup(r.Name.Text);
+        Note(r.Name, symbol);
         if (symbol is not EventSymbol e)
         {
             foreach (var a in r.Arguments) BindExpression(a.Value);
@@ -739,6 +745,7 @@ internal sealed partial class Binder
     BoundStatement? BindWaitFor(WaitForStatement w)
     {
         var symbol = Lookup(w.Source.Text);
+        Note(w.Source, symbol);
         if (symbol is not VariableSymbol { Kind: VariableKind.Module, IsWithEvents: true } source)
         {
             if (symbol is null) Report(UnknownName, w.Source, $"'{w.Source.Text}' is not declared (CharacterScript.md §9.5).");
@@ -752,6 +759,7 @@ internal sealed partial class Binder
         foreach (var c in w.Captures)
         {
             var cs = Lookup(c.Text);
+            Note(c, cs);
             if (cs is VariableSymbol v)
             {
                 v.Referenced = true;
@@ -766,6 +774,7 @@ internal sealed partial class Binder
         }
         if (captures.Count != w.Captures.Count) return null;
         string eventName = w.EventName.Text;
+        Note(w.EventName, new SemanticEventReference(type.Name, eventName));
         IReadOnlyList<ScalarType> parameterTypes;
         var known = MemberCatalog.Events(type);
         if (known is null)

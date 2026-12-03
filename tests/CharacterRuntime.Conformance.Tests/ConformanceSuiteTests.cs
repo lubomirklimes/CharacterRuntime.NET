@@ -45,19 +45,38 @@ public sealed class ConformanceSuiteTests
     [Fact]
     public void TheCommittedFixtureSetIsExactlyWhatTheGeneratorProduces()
     {
-        var generated = FixtureSuite.Files();
-        var different = new List<string>();
-        foreach (var (path, text) in generated)
-        {
-            string full = Path.Combine(Root(), path.Replace('/', Path.DirectorySeparatorChar));
-            if (!File.Exists(full)) { different.Add("missing " + path); continue; }
-            // Git may check text files out with CR LF; the content is compared without regard to the line-end convention.
-            if (File.ReadAllText(full, Encoding.UTF8).Replace("\r\n", "\n") != text) different.Add("differs " + path);
-        }
-        foreach (string folder in new[] { "inputs", "fixtures" })
-            foreach (string full in Directory.GetFiles(Path.Combine(Root(), folder), "*", SearchOption.AllDirectories))
-                if (!generated.ContainsKey(Path.GetRelativePath(Root(), full).Replace(Path.DirectorySeparatorChar, '/'))) different.Add("stale " + full);
+        var different = SuiteFiles.Differences(Root(), FixtureSuite.Files(), ["inputs", "fixtures"]);
         Assert.True(different.Count == 0, string.Join("\n", different.Take(20)));
+    }
+
+    /// <summary>The fixture-set comparison ignores Finder metadata and nothing else.</summary>
+    [Fact]
+    public void TheFixtureSetComparisonIgnoresOnlyFinderMetadata()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "fixture-set-" + Guid.NewGuid().ToString("N"));
+        var generated = new Dictionary<string, string> { ["fixtures/C01/a.json"] = "{\"a\":1}\n", ["inputs/b.b64"] = "QQ==\n" };
+        string[] folders = ["inputs", "fixtures"];
+        string Full(string relative) => Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
+        try
+        {
+            foreach (var (path, text) in generated) { Directory.CreateDirectory(Path.GetDirectoryName(Full(path))!); File.WriteAllText(Full(path), text); }
+            Assert.Empty(SuiteFiles.Differences(root, generated, folders));                                       // clean
+
+            File.WriteAllBytes(Full("fixtures/.DS_Store"), [0, 0, 0, 1]);
+            File.WriteAllBytes(Full("fixtures/C01/.DS_Store"), [0, 0, 0, 1]);
+            Assert.Empty(SuiteFiles.Differences(root, generated, folders));                                       // Finder metadata
+
+            File.WriteAllText(Full("fixtures/C01/extra.json"), "{}\n");
+            Assert.Equal(["stale " + Full("fixtures/C01/extra.json")], SuiteFiles.Differences(root, generated, folders));   // unexpected
+            File.Delete(Full("fixtures/C01/extra.json"));
+
+            File.WriteAllText(Full("fixtures/C01/a.json"), "{\"a\":2}\n");
+            Assert.Equal(["differs fixtures/C01/a.json"], SuiteFiles.Differences(root, generated, folders));      // modified
+
+            File.Delete(Full("fixtures/C01/a.json"));
+            Assert.Equal(["missing fixtures/C01/a.json"], SuiteFiles.Differences(root, generated, folders));      // missing
+        }
+        finally { Directory.Delete(root, recursive: true); }
     }
 
     [Fact]
@@ -75,7 +94,7 @@ public sealed class ConformanceSuiteTests
         string git = Path.Combine(Root(), ".git");
         long total = Directory.GetFiles(Root(), "*", SearchOption.AllDirectories)
             .Where(f => f != git && !f.StartsWith(git + Path.DirectorySeparatorChar, StringComparison.Ordinal)).Sum(f => new FileInfo(f).Length);
-        Assert.True(total < 4 * 1024 * 1024, "fixture set " + total + " bytes");
+        Assert.True(total < 9 * 1024 * 1024 / 2, "fixture set " + total + " bytes");   // 4.5 MiB: the debugger and semantic group S17 added ~130 KB
     }
 
     [Fact]

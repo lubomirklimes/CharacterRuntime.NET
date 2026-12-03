@@ -9,8 +9,8 @@ internal static class SyntaxTestSupport
 {
     static string Directory([CallerFilePath] string path = "") => Path.GetDirectoryName(path)!;
 
-    /// <summary>The approved examples (copies of CharacterScript/examples/*.charscript).</summary>
-    public static string ExamplesDirectory => Path.Combine(Directory(), "..", "Examples");
+    /// <summary>The approved examples, read from the conformance submodule (conformance/examples/script/*.charscript).</summary>
+    public static string ExamplesDirectory => Path.Combine(Directory(), "..", "..", "..", "conformance", "examples", "script");
 
     public static IEnumerable<object[]> ExampleNames() =>
         System.IO.Directory.GetFiles(ExamplesDirectory, "*.charscript").Order(StringComparer.Ordinal).Select(p => new object[] { Path.GetFileName(p) });

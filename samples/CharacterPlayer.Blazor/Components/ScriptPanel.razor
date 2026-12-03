@@ -1,0 +1,153 @@
+@using System.Globalization
+@using CharacterRuntime.Script
+@inject IJSRuntime JS
+@* The Script panel: a plain <textarea> editor, Validate / Entry / Run / Pause / Resume / Step / Stop / End, the Bindings, the diagnostics
+   and the script events. Every action is one call of ScriptSession (plain C#); the instance runs inside the player's frame loop. *@
+
+<div class="script-bar">
+    <select class="compact new-script" value="" @onchange="New" title="New: a small template or a bundled example">
+        <option value="" disabled selected>New ▾</option>
+        <option value="@TemplateKey">Template</option>
+        @foreach (var name in ScriptExamples.Names)
+        {
+            <option value="@name">@name</option>
+        }
+    </select>
+    <label class="button" title="Open a local Script (.charscript)">Open…<InputFile OnChange="OpenFile" accept=".charscript" class="hidden-input" /></label>
+    <a class="button" download="@Script.FileName" href="@DataUri()" title="Save the text as @Script.FileName (a download; a package is never rewritten)">Save</a>
+    <span class="sep"></span>
+    <button @onclick="Validate" title="Parse and validate the text against the Bindings a Run would use">Validate</button>
+    <select class="compact" @onchange="e => Script.Entry = (string?)e.Value" disabled="@(Script.Entries.Count == 0)" title="Entry: the Public Sub Run starts">
+        @if (Script.Entries.Count == 0) { <option>Entry ▾</option> }
+        @foreach (var entry in Script.Entries)
+        {
+            <option value="@entry" selected="@(entry == Script.Entry)">@entry</option>
+        }
+    </select>
+    <button class="primary-action" @onclick="Run" disabled="@(!Script.CanRun)" title="@(RunTitle())">Run</button>
+    <button @onclick="Script.Pause" disabled="@(!Script.IsAlive || Script.Instance!.IsSuspended)" title="Suspend before the next statement (logical time stops for every character)">Pause</button>
+    <button @onclick="Script.Resume" disabled="@(!(Script.Instance is { IsDisposed: false } live && (live.IsSuspended || live.IsSuspendPending)))" title="Continue the paused script, or withdraw a pause that has not taken effect">Resume</button>
+    <button @onclick="Script.Step" disabled="@(!(Script.Instance?.IsSuspended ?? false))" title="Run one statement (into procedures), then pause again">Step</button>
+    <button @onclick="Script.Stop" disabled="@(!Script.IsAlive || Script.Instance!.IsIdle)" title="Cancel the running executions; the instance and its script characters stay">Stop</button>
+    <button @onclick="() => Script.End()" disabled="@(!Script.IsAlive)" title="End the instance: cancel everything, unload its script characters, remove its handlers">End</button>
+    <span class="sep"></span>
+    <span class="script-status status-@StatusClass" title="@(Script.Completion ?? Script.Status)">@Script.Status</span>
+    <small class="muted" title="Logical time (the script host's processed time)">T @((Runtime.Scripts.ProcessedTime / 1000).ToString("0.000", CultureInfo.InvariantCulture)) s</small>
+    <small class="muted" title="Caret line:column">@caret.Line:@caret.Column</small>
+</div>
+<p class="script-info">
+    <span title="Where the text comes from">@Script.Name@(Script.IsEditedCopy ? " — edited copy" : "")</span>
+    @if (Script.IsAlive) { <span> · Entry @Script.RunEntry (@Script.RunLabel)@(Script.Instance is { IsIdle: false, IsSuspended: false } && Script.CurrentLine is int line ? $" · line {line}" : "")</span> }
+    @if (Script.EditedSinceRun) { <span class="warn"> · changed — applies to next Run</span> }
+    @if (Script.Completion is { } completion) { <span> · @completion</span> }
+    @if ((Script.Message ?? (Script.IsValidated && Script.Check!.IsValid ? Script.BlockReason : null)) is { } message) { <span class="warn"> · @message</span> }
+</p>
+<div class="script-body">
+    <textarea class="code" spellcheck="false" wrap="off" @ref="editor" value="@Script.Text" @oninput="Edit" @onkeyup="Caret" @onclick="Caret"></textarea>
+    <div class="script-side">
+        <h2>Bindings <small>(@Script.Rows.Count)</small></h2>
+        @if (Script.Rows.Count == 0) { <p class="note">Validate to list what the script needs.</p> }
+        <table class="grid">
+            @foreach (var row in Script.Rows)
+            {
+                <tr title="@row.Note">
+                    <td class="muted">@row.KindText</td>
+                    <td>@row.Name</td>
+                    <td>
+                        @if (row.Selectable)
+                        {
+                            <select class="compact" @onchange="e => Bind(row, (string?)e.Value)">
+                                <option value="" selected="@(row.Character == null)">— not bound —</option>
+                                @foreach (var (c, i) in Script.Choices.Select((c, i) => (c, i)))
+                                {
+                                    <option value="@i" selected="@ReferenceEquals(row.Character, c)">@c.DisplayName</option>
+                                }
+                            </select>
+                        }
+                        else { <span class="muted">@row.Note</span> }
+                    </td>
+                </tr>
+            }
+        </table>
+        <h2>Diagnostics <small>(@Script.Diagnostics.Count)</small></h2>
+        <ul class="list diagnostics">
+            @foreach (var d in Script.Diagnostics)
+            {
+                <li class="severity-@d.Severity" title="@d.Message" @onclick="() => Show(d)">@d.Span.StartLine:@d.Span.StartColumn @(d.IsError ? "error" : "warning") @d.Code — @d.Message</li>
+            }
+        </ul>
+        <h2>Script events <small>(@Script.Events.Count)</small></h2>
+        <div class="log script-log">
+            @foreach (var e in Script.Events.Reverse())
+            {
+                <div class="row"><span class="who">@((e.TimeMs / 1000).ToString("0.000", CultureInfo.InvariantCulture))</span>@e.Type@(e.Line is int l ? $" [{l}]" : "") @e.Detail</div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    const string TemplateKey = "*template";
+    [Parameter, EditorRequired] public PlayerRuntime Runtime { get; set; } = null!;
+    ScriptSession Script => Runtime.Script;
+    ElementReference editor;
+    (int Line, int Column) caret = (1, 1);
+    (string Text, string Uri)? download;
+
+    string StatusClass => Script.Status.Split(' ')[0].TrimEnd('…');
+
+    string RunTitle() => Script.CanRun ? $"Run {Script.Entry} in a new instance (ends the current one)"
+        : !Script.IsValidated ? "Validate the current text first"
+        : Script.Check!.IsValid ? Script.BlockReason ?? "Select an Entry" : "The script has errors";
+
+    void New(ChangeEventArgs e)
+    {
+        string name = e.Value as string ?? "";
+        if (name == TemplateKey) Script.Load(ScriptExamples.Template, ScriptSourceKind.New, "New script");
+        else if (ScriptExamples.Read(name) is { } text) Script.Load(text, ScriptSourceKind.Example, name);
+    }
+
+    async Task OpenFile(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            await using var stream = e.File.OpenReadStream(ScriptLimits.Default.MaxScriptBytes);
+            using var reader = new StreamReader(stream, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            Script.Load(await reader.ReadToEndAsync(), ScriptSourceKind.File, e.File.Name);
+        }
+        catch (IOException ex) { Runtime.Session.LastAction = $"Could not open {e.File.Name}: {ex.Message}"; }
+    }
+
+    void Edit(ChangeEventArgs e) => Script.Text = e.Value as string ?? "";
+    void Validate() => Script.Validate();
+    void Run() => Script.Run();
+
+    void Bind(ScriptBindingRow row, string? value)
+    {
+        row.Character = int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int i) ? Script.Choices.ElementAtOrDefault(i) : null;
+        Script.BindingChanged();
+    }
+
+    /// <summary>Selects a diagnostic's span in the textarea (built-in DOM functions only; the player has no JavaScript file).</summary>
+    async Task Show(ScriptDiagnostic diagnostic)
+    {
+        if (Script.SpanOf(diagnostic) is not { } span) return;
+        await editor.FocusAsync();
+        await JS.InvokeVoidAsync("HTMLTextAreaElement.prototype.setSelectionRange.call", editor, span.Start, span.End);
+        caret = Script.Position(span.Start);
+    }
+
+    async Task Caret()
+    {
+        try { caret = Script.Position(await JS.InvokeAsync<int>("Reflect.get", editor, "selectionStart")); }
+        catch (JSException) { }
+    }
+
+    string DataUri()
+    {
+        if (download is { } d && ReferenceEquals(d.Text, Script.Text)) return d.Uri;
+        string uri = "data:text/plain;charset=utf-8;base64," + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(Script.Text));
+        download = (Script.Text, uri);
+        return uri;
+    }
+}

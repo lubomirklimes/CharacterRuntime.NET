@@ -9,7 +9,8 @@ namespace CharacterPlayer.Wpf.Controls;
 /// <summary>
 /// Hosts the embedded <see cref="AgentStage"/> and turns mouse input into public API calls on the selected character: clicking a character
 /// selects it, dragging it places it immediately (<c>SetPosition</c>, not a movement request), clicking empty stage walks the selected
-/// character there (<c>MoveTo</c>), right-click gestures toward the point (<c>GestureAt</c>).
+/// character there (<c>MoveTo</c>), right-click gestures toward the point (<c>GestureAt</c>). A click on a character is also reported to a
+/// running script instance (<c>ReportClick</c>/<c>ReportDoubleClick</c>).
 /// </summary>
 public sealed class StageHost : ContentControl
 {
@@ -34,6 +35,7 @@ public sealed class StageHost : ContentControl
         if (Stage.AgentAt(p) is { } agent)
         {
             main.Selected = main.Characters.FirstOrDefault(c => ReferenceEquals(c.Agent, agent)) ?? main.Selected;
+            main.Script.ReportClick(agent, e.ClickCount);      // host input for a running script's character events (Click, DoubleClick)
             dragOffset = new(p.X - agent.Position.X, p.Y - agent.Position.Y);
             CaptureMouse();
         }

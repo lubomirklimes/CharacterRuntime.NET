@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- CharacterPlayer.Wpf tests: the player over a deterministic WPF host (manual clock, fake speech, silent audio) and its
-       architecture rule (no editor assembly). References the player and, through it, only CharacterRuntime.Acs/Core/Wpf. -->
+  <!-- CharacterPlayer.Wpf tests: the player over a deterministic WPF host (manual clock advanced only by the player's script host, fake
+       speech, silent audio) and its architecture rule (no editor assembly). References the player and, through it, only
+       CharacterRuntime.Acs/Core/Wpf/Script/Pack/ScriptPack. -->
   <PropertyGroup><TargetFramework>net10.0-windows</TargetFramework><UseWPF>true</UseWPF><EnableWindowsTargeting>true</EnableWindowsTargeting><IsTestProject>true</IsTestProject><IsPackable>false</IsPackable></PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1"/>

@@ -82,13 +82,24 @@ sealed class PlayerHarness : IDisposable
         Assert.True(vm != null, Player.Status);
         return vm!;
     }
-    /// <summary>Advances the clock and ticks the host once (one rendered frame).</summary>
-    public void Tick(double ms = 10) { Clock.Advance(ms); Wpf.Tick(); }
-    public void Run(double ms, double step = 10) { double end = Clock.NowMs + ms; while (Clock.NowMs < end) Tick(Math.Min(step, end - Clock.NowMs)); }
-    public void RunUntil(Func<bool> done, double max = 30_000)
+    /// <summary>One rendered frame through the player's own path: <c>Player.Frame(ms)</c> (the script host advances the clock), then the host's
+    /// tick (presentation at the unchanged time), in the order the window's frame loop and RenderTick run.</summary>
+    public void Tick(double ms = 10) => Frame(Player, ms);
+    public static void Frame(MainViewModel player, double ms = 10) { player.Frame(ms); player.Wpf.Tick(); }
+    /// <summary>Frames until <paramref name="ms"/> more logical milliseconds have passed (a bounded number of frames).</summary>
+    public void Run(double ms, double step = 10)
     {
-        double end = Clock.NowMs + max; Wpf.Tick();
-        while (!done() && Clock.NowMs < end) Tick();
+        double end = Clock.NowMs + ms;
+        for (int n = 0; Clock.NowMs < end && n < ms / step * 4 + 100; n++) Tick(Math.Min(step, end - Clock.NowMs));
+    }
+    public void RunUntil(Func<bool> done, double max = 30_000) => RunUntil(Player, done, max);
+    /// <summary>Frames of 10 ms until <paramref name="done"/> (at most <paramref name="max"/> logical ms, or a bounded number of frames
+    /// while time is frozen by a suspended script).</summary>
+    public static void RunUntil(MainViewModel player, Func<bool> done, double max = 30_000)
+    {
+        var clock = (ManualClock)player.Wpf.Host.Clock;
+        double end = clock.NowMs + max; player.Wpf.Tick();
+        for (int n = 0; !done() && clock.NowMs < end && n < max / 10 * 4 + 100; n++) Frame(player);
         Assert.True(done(), "condition not reached");
     }
     /// <summary>Ticks while yielding to the dispatcher (for async code awaiting request completions) until the task ends.</summary>

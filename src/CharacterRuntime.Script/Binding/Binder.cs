@@ -264,10 +264,11 @@ internal sealed partial class Binder
             return ErrorType.Instance;
         }
         string text = typeName.Text;
-        if (text.Equals("Character", StringComparison.OrdinalIgnoreCase)) return ObjectType.Character;
-        if (text.Equals("Resource", StringComparison.OrdinalIgnoreCase)) return ObjectType.Resource;
+        if (text.Equals("Character", StringComparison.OrdinalIgnoreCase)) { NoteBuiltin(typeName, "Character"); return ObjectType.Character; }
+        if (text.Equals("Resource", StringComparison.OrdinalIgnoreCase)) { NoteBuiltin(typeName, "Resource"); return ObjectType.Resource; }
         if (module.TryGetValue(text, out var symbol))
         {
+            Note(typeName, symbol as RecordSymbol);
             if (symbol is RecordSymbol r) { ResolveRecord(r.Type); return r.Type; }
             Report(UnknownType, typeName, $"'{text}' is not a type (CharacterScript.md §6.1).", [symbol.Span]);
             return ErrorType.Instance;
@@ -417,6 +418,7 @@ internal sealed partial class Binder
     {
         if (f.TypeName is { IsKeyword: false } typeName && module.TryGetValue(typeName.Text, out var symbol) && symbol is RecordSymbol inner)
         {
+            Note(typeName, inner);
             // §16.3, decision I.3: every field on a cycle (its record type leads back to the field's record) is reported at the field
             if (Reaches(inner.Type.Declaration, record.Declaration, []))
             {

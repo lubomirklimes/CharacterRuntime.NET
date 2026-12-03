@@ -19,6 +19,7 @@
     <Project Path="tests/CharacterRuntime.Script.Tests/CharacterRuntime.Script.Tests.csproj" />
     <Project Path="tests/CharacterRuntime.Pack.Tests/CharacterRuntime.Pack.Tests.csproj" />
     <Project Path="tests/CharacterPlayer.Wpf.Tests/CharacterPlayer.Wpf.Tests.csproj" />
+    <Project Path="tests/CharacterPlayer.Blazor.Tests/CharacterPlayer.Blazor.Tests.csproj" />
   </Folder>
   <Folder Name="/tools/">
     <Project Path="tools/CharacterRuntime.Conformance/CharacterRuntime.Conformance.csproj" />

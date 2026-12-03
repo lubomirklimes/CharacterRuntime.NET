@@ -378,7 +378,7 @@ public sealed class ConcurrencyTests
         Assert.True(instance.IsSuspended);
         Assert.Equal(helperCall, instance.PausedStatement);
         var paused = Assert.Single(host.Observations.OfType<ScriptPaused>());
-        Assert.True(paused.ByBreakpoint);
+        Assert.Equal(SuspendReason.Breakpoint, paused.Reason);
         var frame = Assert.Single(instance.Frames(instance.PausedFiber!));
         Assert.Equal("Main", frame.Procedure);
         Assert.Equal(ScriptValue.FromLong(1), frame.Variables.Single(v => v.Name == "X").Scalar);
@@ -398,7 +398,7 @@ public sealed class ConcurrencyTests
         instance.StepOut();
         host.Advance(instance, 0);
         Assert.Equal(StatementId(program, "RaiseEvent Out(CStr(X))"), instance.PausedStatement);
-        Assert.False(host.Observations.OfType<ScriptPaused>().Last().ByBreakpoint);
+        Assert.Equal(SuspendReason.Step, host.Observations.OfType<ScriptPaused>().Last().Reason);
         instance.StepOver();
         host.Advance(instance, 0);
         Assert.Equal(["Out 2"], host.Out);

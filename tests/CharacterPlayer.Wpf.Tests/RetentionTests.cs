@@ -17,7 +17,7 @@ public sealed class RetentionTests
     {
         var vm = (await window.Model.OpenAsync(file))!;
         window.Model.Actions.Play("Greet", false); window.Model.Actions.Speak("hello there");
-        for (int i = 0; i < 200; i++) { clock.Advance(20); window.Model.Wpf.Tick(); }
+        for (int i = 0; i < 200; i++) PlayerHarness.Frame(window.Model, 20);
         await Sta.Idle();
         var weak = new WeakReference(vm.Agent);
         window.Model.Remove(vm);
@@ -37,7 +37,7 @@ public sealed class RetentionTests
         {
             window.Show(); await Sta.Idle();
             var weak = await OpenPlayRemove(window, clock, file);
-            for (int i = 0; i < 3; i++) { clock.Advance(20); wpf.Tick(); await Sta.Idle(); }
+            for (int i = 0; i < 3; i++) { PlayerHarness.Frame(window.Model, 20); await Sta.Idle(); }
             for (int i = 0; i < 3; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); }
             Assert.False(weak.IsAlive, "the unloaded agent is still referenced");
         }

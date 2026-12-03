@@ -183,9 +183,10 @@ internal static class ZipReader
         foreach (var r in records)
         {
             string path = r.DisplayName;
-            // Every entry range must lie before the central directory (row 12); a local header or data inside or after it overlaps it.
+            // The local header (fixed part, name and extra field) lies before the central directory: at an offset in the central
+            // directory, the end record or past the archive there is no local header, whatever bytes are found (row 10, not row 12).
             if ((long)r.LocalOffset + LocalLength > centralOffset)
-                throw Fail(PackCodes.OverlappingEntries, path, "The local header is not before the central directory (it overlaps it or lies outside the archive).");
+                throw Fail(PackCodes.ArchiveStructure, path, "No local header at the central record's offset (it is not before the central directory).");
             input.Read(r.LocalOffset, local);
             if (U32(local, 0) != LocalSignature) throw Fail(PackCodes.ArchiveStructure, path, "No local header at the central record's offset.");
             ushort flags = U16(local, 6), method = U16(local, 8);
@@ -193,8 +194,9 @@ internal static class ZipReader
             int nameLength = U16(local, 26), extraLength = U16(local, 28);
             if (flags != r.Flags || method != r.Method) throw Fail(PackCodes.ArchiveStructure, path, "The local header's flags or method differ from the central record.");
             long data = r.LocalOffset + LocalLength + nameLength + extraLength;
-            if (data + r.CompressedSize > centralOffset)
-                throw Fail(PackCodes.OverlappingEntries, path, "The entry's range is not before the central directory (it overlaps it or runs past the archive's end).");
+            if (data > centralOffset)
+                throw Fail(PackCodes.ArchiveStructure, path, "The local header's name and extra field run into the central directory.");
+            // Data or a descriptor running into the central directory or past the archive is found by rows 11 and 12.
             if (nameLength != r.Name.Length
                 || !input.ReadArray(r.LocalOffset + LocalLength, nameLength).AsSpan().SequenceEqual(r.Name))
                 throw Fail(PackCodes.ArchiveStructure, path, "The local header's name differs from the central record.");

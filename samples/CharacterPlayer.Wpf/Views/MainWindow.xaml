@@ -30,7 +30,7 @@
   <DockPanel>
     <Menu DockPanel.Dock="Top" Background="White">
       <MenuItem Header="_File">
-        <MenuItem Header="_Open…" InputGestureText="Ctrl+O" Command="{Binding OpenFileCommand, RelativeSource={RelativeSource AncestorType=Window}}"/>
+        <MenuItem Header="_Open…" InputGestureText="Ctrl+O" ToolTip="A character (.acs), a Package (.charpack) or a Script (.charscript)" Command="{Binding OpenFileCommand, RelativeSource={RelativeSource AncestorType=Window}}"/>
         <MenuItem Header="_Add character…" InputGestureText="Ctrl+Shift+O" Command="{Binding AddFileCommand, RelativeSource={RelativeSource AncestorType=Window}}"/>
         <MenuItem x:Name="RecentMenu" Header="_Recent files" ItemsSource="{Binding RecentFiles}">
           <MenuItem.ItemContainerStyle>
@@ -43,7 +43,7 @@
         </MenuItem>
         <MenuItem Header="Clear recent files" Command="{Binding ClearRecentCommand}"/>
         <Separator/>
-        <MenuItem Header="_Remove character" InputGestureText="Del" Command="{Binding RemoveCommand}"/>
+        <MenuItem Header="_Remove character" InputGestureText="Del" Command="{Binding RemoveCommand}" ToolTip="{Binding RemoveToolTip}" ToolTipService.ShowOnDisabled="True"/>
         <MenuItem Header="Remove _all characters" Command="{Binding CloseAllCommand}"/>
         <Separator/>
         <MenuItem Header="E_xit" Click="OnExit"/>
@@ -84,9 +84,9 @@
 
     <ToolBarTray DockPanel.Dock="Top" Background="{StaticResource HeaderBack}">
       <ToolBar x:Name="MainToolBar" ToolBarTray.IsLocked="True" Background="{StaticResource HeaderBack}">
-        <Button x:Name="OpenButton" Style="{StaticResource IconButton}" Content="&#xE8E5;" ToolTip="Open a character, replacing the loaded ones (Ctrl+O)" Command="{Binding OpenFileCommand, RelativeSource={RelativeSource AncestorType=Window}}"/>
+        <Button x:Name="OpenButton" Style="{StaticResource IconButton}" Content="&#xE8E5;" ToolTip="Open a character, replacing the loaded ones, or a Package or Script (Ctrl+O)" Command="{Binding OpenFileCommand, RelativeSource={RelativeSource AncestorType=Window}}"/>
         <Button x:Name="AddButton" Style="{StaticResource IconButton}" Content="&#xE710;" ToolTip="Add another character (Ctrl+Shift+O); the same file may be added again" Command="{Binding AddFileCommand, RelativeSource={RelativeSource AncestorType=Window}}"/>
-        <Button x:Name="RemoveButton" Style="{StaticResource IconButton}" Content="&#xE74D;" ToolTip="Remove (unload) the selected character" Command="{Binding RemoveCommand}"/>
+        <Button x:Name="RemoveButton" Style="{StaticResource IconButton}" Content="&#xE74D;" ToolTip="{Binding RemoveToolTip}" Command="{Binding RemoveCommand}"/>
         <Separator/>
         <Button x:Name="ShowButton" Style="{StaticResource IconButton}" Content="&#xE7B3;" ToolTip="Show (F7)" Command="{Binding Actions.ShowCommand}"/>
         <Button x:Name="HideButton" Style="{StaticResource IconButton}" Content="&#xED1A;" ToolTip="Hide (F8)" Command="{Binding Actions.HideCommand}"/>
@@ -132,7 +132,7 @@
         <Grid>
           <controls:StageHost x:Name="Stage"/>
           <TextBlock x:Name="StageHint" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#DDE6F2" TextAlignment="Center" IsHitTestVisible="False"
-                     Text="Open or drop a character file (ACS 2.x or ACS 1.5)"/>
+                     Text="Open or drop a character file (ACS 2.x or ACS 1.5) or a package (.charpack)"/>
         </Grid>
       </Border>
       <GridSplitter Grid.Column="3" HorizontalAlignment="Stretch"/>
@@ -144,6 +144,8 @@
         <TabItem Header="Requests"><views:RequestsView x:Name="RequestsView"/></TabItem>
         <TabItem Header="Events"><views:EventsView x:Name="EventsView"/></TabItem>
         <TabItem Header="Code"><views:CodeView x:Name="CodeView"/></TabItem>
+        <TabItem x:Name="ScriptTab" Header="Script"><views:ScriptView x:Name="ScriptView"/></TabItem>
+        <TabItem x:Name="PackageTab" Header="Package"><views:PackageView x:Name="PackageView"/></TabItem>
       </TabControl>
     </Grid>
   </DockPanel>

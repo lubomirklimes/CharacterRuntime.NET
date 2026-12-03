@@ -8,9 +8,11 @@ namespace CharacterRuntime.Conformance.Fixtures;
 public static partial class FixtureSuite
 {
     /// <summary>The frozen baseline of the first published suite: groups C1–C14, 371 fixtures (Conformance.md §4.1). Before the 14F.1 mouth-cue
-    /// correction (C10-balloon-wrap-and-scroll, Runtime.md §15.3) its digest was a4a3d5af393b5b75080afd2358dee28be5d812adb16122c7ada3376acd0e7510.</summary>
+    /// correction (C10-balloon-wrap-and-scroll, Runtime.md §15.3) its digest was a4a3d5af393b5b75080afd2358dee28be5d812adb16122c7ada3376acd0e7510;
+    /// before the exit-cycle timestamp correction (C14-exit-path-limit, Runtime.md §2, §6) it was
+    /// 05487d93fbadd80dbce423ee9569382a6daead572cd44b1813e1acf072231ccf.</summary>
     public static readonly SuiteBaseline Runtime10 = new("runtime-1.0", Enumerable.Range(1, 14).Select(g => "C" + g.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToArray(),
-        371, "05487d93fbadd80dbce423ee9569382a6daead572cd44b1813e1acf072231ccf");
+        371, "9c0f5d4dda9b8fb821fe5c079517816471fc1d15201810abf4230e733b6cb320");
 
     static Map TimedWait(int ms, bool interrupt = false, string? agent = null) => Op("timedWait", agent, ("ms", ms), ("interrupt", interrupt ? true : null));
     static Map NextDue(string? agent = null) => Op("nextDue", agent);
@@ -116,6 +118,18 @@ public static partial class FixtureSuite
                 Simple("resume"), RunDue(3000)));
         S("C16-run-due-exit-and-return", "Exit paths, named returns and a release exit at due times only", Cr, ["RT §4.7", "RT §6"],
             Script(Rt(), Play("Forever"), Advance(150), Play("Wave", interrupt: true), MoveTo(120, 0, 300), Speak("Hi"), RunDue(4000)));
+        // The exit path of C14-exit-path-limit (RT §6, §19): its exit-cycle error is the refused transition out of the last exit frame, at that
+        // frame's end (2,820 ms), whether the frame was entered in the same update (one tick to 2,820) or in an earlier one (a tick to 2,810 and
+        // one to 2,820), at due times only or in 1 ms steps.
+        foreach (var (suffix, text, steps) in new (string, string, Map[])[]
+        {
+            ("coarse-tick", "one tick that ends at the end of the last exit frame", [Advance(2570), Advance(1000)]),
+            ("split-tick", "the last exit frame entered in an earlier tick", [Advance(2560), Advance(10), Advance(1000)]),
+            ("run-due", "stepped at due times only", [RunDue(3000)]),
+            ("step-1ms", "stepped every millisecond", [Run(3000, 1)]),
+        })
+            S($"C16-exit-path-limit-{suffix}", "The exit-cycle error that ends a random exit loop is at the end of the last exit frame: " + text, Cr, ["RT §6", "RT §19", "RT §2"],
+                Script(Agent("behavior"), [Play("ExitRandomLoop"), Advance(250), Cancel(1), Play("RG"), .. steps]));
         // Recorded whole-millisecond cues after a fractional start (RT §15.3): a move of 1 unit at 300 units/s lasts 3.333… ms and its 100 ms Moving
         // frame ends at 103.333…, where the speech starts; its cues (ACS shapes) 0 → 2, 30 → 6, 62 → 1, 200 → none take effect at 103.333 + offset
         // (for 30 and 62, (start + offset) − start rounds below the offset in binary64). The same events at due times and in 1 ms steps.

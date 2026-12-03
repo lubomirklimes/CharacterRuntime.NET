@@ -32,8 +32,8 @@ public sealed class ScriptConformanceTests
         var failing = suite.Fixtures.Where(f => !f.Pass).Select(f => f.Id).Order(StringComparer.Ordinal).ToArray();
         Assert.Equal(TriagedDifferences.Order(StringComparer.Ordinal), failing);
         Assert.All(suite.Fixtures, f => Assert.DoesNotContain("runnerError", Canonical.Serialize(f.Actual)));
-        Assert.Equal(341, suite.Fixtures.Count);
-        Assert.Equal(341, suite.Passed);
+        Assert.Equal(354, suite.Fixtures.Count);
+        Assert.Equal(354, suite.Passed);
     }
 
     [Fact]
@@ -46,7 +46,7 @@ public sealed class ScriptConformanceTests
         var manifest = ConformanceManifest.Parse(ConformanceSuiteTests.Read("script/manifest.json"), ConformanceSuite.Script);
         Assert.Equal(manifest.SuiteSha256, result["expectedSuiteSha256"]);
         Assert.Equal(suite.SuiteSha256, result["suiteSha256"]);
-        Assert.Equal(["S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10", "S11", "S12", "S13", "S14", "S15", "S16"], ((Map)result["groups"]!).Keys);
+        Assert.Equal(["S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10", "S11", "S12", "S13", "S14", "S15", "S16", "S17"], ((Map)result["groups"]!).Keys);
         // The runtime manifest is not a script manifest.
         Assert.Equal("manifest", Assert.Throws<ConformanceException>(() => ConformanceManifest.Parse(ConformanceSuiteTests.Read("manifest.json"), ConformanceSuite.Script)).Code);
     }
@@ -98,22 +98,31 @@ static class SuiteFiles
     /// folders hold nothing else. Regenerate with tools/ConformanceFixtures and review the diff when this fails.</summary>
     public static void AssertCommitted(IReadOnlyDictionary<string, string> generated, ConformanceSuite suite)
     {
-        string root = ConformanceSuiteTests.Root();
-        var different = new List<string>();
         Assert.All(generated.Keys, path => Assert.StartsWith(suite.Root, path, StringComparison.Ordinal));
+        var different = Differences(ConformanceSuiteTests.Root(), generated, suite.GeneratedFolders);
+        Assert.True(different.Count == 0, string.Join("\n", different.Take(20)));
+    }
+
+    /// <summary>Compares the files under <paramref name="root"/> with the generator's output: every generated file must exist with the
+    /// same text (Git may check text files out with CR LF, so line ends are not compared), and <paramref name="folders"/> may hold no
+    /// other file. Finder metadata (<c>.DS_Store</c>, which macOS creates in any folder it displays) is the only exception.</summary>
+    public static List<string> Differences(string root, IReadOnlyDictionary<string, string> generated, IEnumerable<string> folders)
+    {
+        var different = new List<string>();
         foreach (var (path, text) in generated)
         {
             string full = Path.Combine(root, path.Replace('/', Path.DirectorySeparatorChar));
             if (!File.Exists(full)) { different.Add("missing " + path); continue; }
             if (File.ReadAllText(full, Encoding.UTF8).Replace("\r\n", "\n") != text) different.Add("differs " + path);
         }
-        foreach (string folder in suite.GeneratedFolders)
+        foreach (string folder in folders)
         {
             string directory = Path.Combine(root, folder.Replace('/', Path.DirectorySeparatorChar));
             if (!Directory.Exists(directory)) continue;
             foreach (string full in Directory.GetFiles(directory, "*", SearchOption.AllDirectories))
-                if (!generated.ContainsKey(Path.GetRelativePath(root, full).Replace(Path.DirectorySeparatorChar, '/'))) different.Add("stale " + full);
+                if (Path.GetFileName(full) != ".DS_Store" && !generated.ContainsKey(Path.GetRelativePath(root, full).Replace(Path.DirectorySeparatorChar, '/')))
+                    different.Add("stale " + full);
         }
-        Assert.True(different.Count == 0, string.Join("\n", different.Take(20)));
+        return different;
     }
 }

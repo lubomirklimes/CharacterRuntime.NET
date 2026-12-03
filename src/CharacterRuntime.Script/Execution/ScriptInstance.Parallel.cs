@@ -50,6 +50,9 @@ internal sealed partial class ScriptInstance
                 if (Decided(children, p.IsAny)) break;
                 parent.ThrowIfCancelled();
                 Resume(child);
+                // the debugger suspended the instance inside the branch: start no further branch until that branch has reached its next
+                // blocking point after the instance is resumed (§16.6 Suspension points)
+                if (HeldByDebugger(child)) await HoldForSuspension(parent, child);
                 // the advance budget ran out inside the branch: stop here too, so the next settle continues the branch first (N.3)
                 if (Budget.IsExhausted) await PauseForBudget(parent);
             }

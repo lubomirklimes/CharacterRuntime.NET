@@ -3,6 +3,8 @@
 A .NET runtime for animated characters in the Microsoft Agent ACS format. It reads character files, schedules animation
 requests, composes frames, plays sounds and drives speech balloons and lip-sync, with hosts for WPF and Blazor WebAssembly.
 
+<img src="docs/images/demo.gif" width="640" alt="CharacterPlayer.Wpf running a CharacterScript program from a CharacterPack: the Panda Demo character greets, waves, celebrates and says goodbye">
+
 ## Platforms and ACS compatibility
 
 - `CharacterRuntime.Acs` and `CharacterRuntime.Core` run on Windows, Linux and browser WebAssembly (trimming and AOT compatible).
@@ -54,9 +56,26 @@ is started manually for a release tag and pushes that release's packages to NuGe
 
 ## Reference players
 
-- `samples/CharacterPlayer.Wpf`: Windows player, `dotnet run --project samples/CharacterPlayer.Wpf -- <file.acs>`.
+- `samples/CharacterPlayer.Wpf`: Windows player, `dotnet run --project samples/CharacterPlayer.Wpf -- <file.acs|file.charpack|file.charscript>`.
 - `samples/CharacterPlayer.Blazor`: static browser player, `dotnet publish samples/CharacterPlayer.Blazor -c Release`, then serve
-  the published `wwwroot` folder with any static HTTP server.
+  the published `wwwroot` folder with any static HTTP server. Files are read in the browser; nothing is uploaded.
+
+Both players open ACS characters (2.x and 1.5) and packages (`.charpack`) with Open or by drag and drop (WPF). Opening a package
+shows its manifest, characters, scripts, resources and diagnostics in the Package tab; it loads no character and runs no script.
+Load adds one package character to the player; Validate checks the package at the chosen level (Structure, Content or Deep).
+Closing a package ends a script running from it; characters already loaded from it stay.
+
+The Script tab edits, validates and runs CharacterScript (`.charscript`): New (a template or one of the bundled examples from
+`conformance/examples/script`), Open, Save, Validate, the entry to run, and Run, Pause, Resume, Step, Stop and End. Run starts a
+new script instance; End disposes it and unloads the characters it loaded. Bindings lists what the script needs from the player:
+
+- A standalone script's `LoadCharacter("id")` and `HostCharacter("name")` are bound to characters already loaded in the player.
+  The script gets its own copy for `LoadCharacter`; a host character is the player's character itself.
+- A package script resolves its characters and resources from the package, in the selected resource language.
+- The players bind no host objects; scripts that need one (examples 09, 11, 12 and 13) can be validated but not run.
+
+The examples need characters with the animations they play (for example `Greet`, `Wave`); no character is included in this
+repository.
 
 ## Example
 

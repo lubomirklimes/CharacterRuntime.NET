@@ -13,7 +13,7 @@ namespace CharacterRuntime.Conformance;
 /// </summary>
 static class ScriptKinds
 {
-    public static bool Handles(string kind) => kind is "script-parse" or "script-validate" or "script-eval" or "script-run";
+    public static bool Handles(string kind) => kind is "script-parse" or "script-validate" or "script-eval" or "script-run" or "script-semantic";
 
     public static object? Execute(string kind, Input input, Func<string, byte[]> named) => kind switch
     {
@@ -21,6 +21,7 @@ static class ScriptKinds
         "script-validate" => Validate(input),
         "script-eval" => ScriptEvaluation.Execute(input),
         "script-run" => ScriptRunKind.Execute(input, named),
+        "script-semantic" => ScriptSemanticKind.Execute(input, Environment(In.Map(input, "environment"))),
         _ => throw new ConformanceException("fixture-kind", "Unknown fixture kind: " + kind),
     };
 

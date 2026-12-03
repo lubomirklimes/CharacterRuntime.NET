@@ -80,8 +80,10 @@ internal sealed partial class Binder
 
     BoundExpression BindName(NameExpression n)
     {
-        if (n.Name.Kind != ScriptTokenKind.Identifier) return BindBuiltin(n.Identifier, [], n, statement: false, parenthesized: false);
+        if (n.Name.Kind != ScriptTokenKind.Identifier) { NoteBuiltin(n.Name, n.Identifier); return BindBuiltin(n.Identifier, [], n, statement: false, parenthesized: false); }
         var symbol = Lookup(n.Identifier);
+        Note(n.Name, symbol);
+        if (symbol is null) NoteBuiltin(n.Name, n.Identifier);
         switch (symbol)
         {
             case VariableSymbol v:
@@ -114,8 +116,10 @@ internal sealed partial class Binder
         {
             case NameExpression n:
                 {
-                    if (n.Name.Kind != ScriptTokenKind.Identifier) return BindBuiltin(n.Identifier, arguments, syntax, statement, parenthesized: !statement);
+                    if (n.Name.Kind != ScriptTokenKind.Identifier) { NoteBuiltin(n.Name, n.Identifier); return BindBuiltin(n.Identifier, arguments, syntax, statement, parenthesized: !statement); }
                     var symbol = Lookup(n.Identifier);
+                    Note(n.Name, symbol);
+                    if (symbol is null) NoteBuiltin(n.Name, n.Identifier);
                     switch (symbol)
                     {
                         case ProcedureSymbol p: return BindProcedureCall(p, arguments, syntax);
@@ -195,6 +199,7 @@ internal sealed partial class Binder
                         Report(UnknownMember, m.Member, $"The record '{record.Name}' has no field '{name}' (CharacterScript.md §5.3).");
                         return new BoundError(syntax);
                     }
+                    Note(m.Member, field);
                     var reference = new BoundFieldReference(m, target, field);
                     if (statement)
                     {
@@ -211,6 +216,7 @@ internal sealed partial class Binder
             case ObjectType type:
                 {
                     var member = MemberCatalog.Find(type, name);
+                    Note(m.Member, member);
                     if (member is null)
                     {
                         if (arguments is not null) BindArgumentsForErrors(arguments);

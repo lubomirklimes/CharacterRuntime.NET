@@ -9,15 +9,16 @@ namespace CharacterRuntime.Conformance.Tests;
 
 /// <summary>The suite's growth after runtime-1.0 (Conformance.md §4.1, §10): the baseline C1–C14 is unchanged except for the 14F.1 mouth-cue
 /// correction of C10-balloon-wrap-and-scroll (Runtime.md §15.3; digest a4a3d5af393b5b75080afd2358dee28be5d812adb16122c7ada3376acd0e7510 before
-/// it), and the extension groups
+/// it) and the exit-cycle time correction of C14-exit-path-limit (Runtime.md §6; digest
+/// 05487d93fbadd80dbce423ee9569382a6daead572cd44b1813e1acf072231ccf before it), and the extension groups
 /// C15–C17 (R1 timed wait, R2 scheduling query, R3 encoded recorded speech) carry expectations derived by hand from Runtime.md.</summary>
 public sealed class ExtensionConformanceTests
 {
-    const string Runtime10Digest = "05487d93fbadd80dbce423ee9569382a6daead572cd44b1813e1acf072231ccf";
+    const string Runtime10Digest = "9c0f5d4dda9b8fb821fe5c079517816471fc1d15201810abf4230e733b6cb320";
     /// <summary>SHA-256 over "&lt;id&gt; &lt;SHA-256 of the fixture file&gt;\n" (ordinal id order, LF line ends) of the 371 C1–C14 fixture
     /// files: as first published (e47ee9a61cc898535e86f3f498c9057dd93bb5871b4d9483bab02cddb066a172) except for the corrected mouth events of
-    /// C10-balloon-wrap-and-scroll (Runtime.md §15.3).</summary>
-    const string Runtime10Files = "0f7c05d7f692e127479325b369c1fc0cd93de7e46e5f355dff31aa7c6c3d4741";
+    /// C10-balloon-wrap-and-scroll (Runtime.md §15.3) and the corrected exit-cycle time of C14-exit-path-limit (Runtime.md §6).</summary>
+    const string Runtime10Files = "2525588338d149248dc7ad0623b3fe3dfeea37c938fdff889949245d22083e74";
 
     static ConformanceManifest Manifest() => ConformanceManifest.Parse(Read(ConformanceManifest.FileName));
     static IEnumerable<Map> Requests(string id) => ((IEnumerable<object?>)Expected(id)["requests"]!).Cast<Map>();

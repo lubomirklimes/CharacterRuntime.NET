@@ -363,6 +363,7 @@ internal sealed partial class Binder
     /// <summary><c>Set x = HostObject("name")</c> (§10.2): the object takes the interface type of the target.</summary>
     BoundExpression BindHostObject(InvocationExpression invocation, ObjectType target)
     {
+        if (invocation.Target is NameExpression hostObjectName) NoteBuiltin(hostObjectName.Name, "HostObject");
         foreach (var a in invocation.Arguments)
         {
             if (a.Name is null) continue;
@@ -404,6 +405,8 @@ internal sealed partial class Binder
     {
         arguments ??= [];
         string member = m.Member.Text;
+        if (m.Target is NameExpression errName) NoteBuiltin(errName.Name, "Err");
+        if (SemanticCatalog.ErrMember(member) is { } errMember) Note(m.Member, errMember);
         Intrinsic? property = member.ToUpperInvariant() switch { "NUMBER" => Intrinsic.ErrNumber, "DESCRIPTION" => Intrinsic.ErrDescription, "SOURCE" => Intrinsic.ErrSource, _ => null };
         if (property is { } p)
         {

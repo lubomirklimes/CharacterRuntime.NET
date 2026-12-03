@@ -65,7 +65,7 @@ public static partial class ScriptScenarios
     public static IReadOnlyList<Scenario> All()
     {
         var list = new List<Scenario>();
-        Clock(list); Parallel(list); Events(list); HostObjects(list); Resources(list); Added(list);
+        Clock(list); Parallel(list); Events(list); HostObjects(list); Resources(list); Added(list); Debugger(list);
         list.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
         return list;
     }
@@ -580,6 +580,11 @@ public static partial class ScriptScenarios
 
     static (bool, object?) Select(IReadOnlyDictionary<string, object?> result, string selector)
     {
+        if (selector.StartsWith("count:r.", StringComparison.Ordinal))
+        {
+            var (found, list) = Select(result, selector[6..]);
+            return found && list is IReadOnlyList<object?> l ? (true, (long)l.Count) : (false, null);
+        }
         if (selector.StartsWith("count:script:", StringComparison.Ordinal))
         {
             string type = selector["count:script:".Length..];
@@ -607,6 +612,15 @@ public static partial class ScriptScenarios
             current = Items(result, "executions").FirstOrDefault(e => e is IReadOnlyDictionary<string, object?> m && Equals(Normalize(m.GetValueOrDefault("execution")), n));
             if (current == null) return (false, null);
         }
+        else if (parts[0] == "r") current = result;
+        else if (parts[0].StartsWith("inspect:", StringComparison.Ordinal))
+        {
+            // "inspect:k": the k-th record of the result's inspections (CF §13.5 Inspection); later parts may index lists
+            int k = int.Parse(parts[0][8..], CultureInfo.InvariantCulture);
+            var records = Items(result, "inspections");
+            if (k >= records.Count) return (false, null);
+            current = records[k];
+        }
         else if (parts[0].StartsWith("calls:", StringComparison.Ordinal))
         {
             int k = int.Parse(parts[0][6..], CultureInfo.InvariantCulture);
@@ -617,6 +631,12 @@ public static partial class ScriptScenarios
         else return (false, null);
         foreach (string member in parts.Skip(1))
         {
+            if (current is IReadOnlyList<object?> l && int.TryParse(member, NumberStyles.None, CultureInfo.InvariantCulture, out int index))
+            {
+                if (index >= l.Count) return (false, null);
+                current = l[index];
+                continue;
+            }
             if (current is not IReadOnlyDictionary<string, object?> m || !m.TryGetValue(member, out current)) return (false, null);
         }
         return (true, current);

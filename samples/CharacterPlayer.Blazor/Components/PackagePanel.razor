@@ -1,0 +1,108 @@
+@using CharacterRuntime.Pack
+@* The compact Package view: manifest summary, Characters (Load), Scripts (Open), Resources, Languages, validation and diagnostics. The
+   package is opened with the toolbar's Open… (structure checked); everything shown comes from the SDK. *@
+
+@if (Package.Opened == null)
+{
+    <p class="note">No Package. Open a .charpack with Open… in the toolbar.</p>
+}
+else
+{
+    <div class="script-bar">
+        <strong title="@Package.FileName">@Package.Name</strong>
+        <span class="script-status" title="Open checks the structure; Validate checks more on request">@Package.Status</span>
+        <span class="sep"></span>
+        <select class="compact" @bind="level" title="Validation level (Deep also checks the scripts with CharacterScript)">
+            <option value="@PackValidationLevel.Structure">Structure</option>
+            <option value="@PackValidationLevel.Content">Content</option>
+            <option value="@PackValidationLevel.Deep">Deep</option>
+        </select>
+        <button @onclick="() => Package.Validate(level)" disabled="@(Package.Pack == null)">Validate</button>
+        @if (Package.Pack is { } p)
+        {
+            <label class="inline" title="Resource language: which variant of localized scripts, resources and texts is used (the SDK selects the fallback)">Resource language
+                <select class="compact" @onchange="ChooseLanguage">
+                    <option value="" selected="@(Package.Language == null)">Package default</option>
+                    @foreach (var language in p.Manifest.Languages)
+                    {
+                        <option value="@language" selected="@(language == Package.Language)">@language</option>
+                    }
+                </select>
+            </label>
+        }
+        <button @onclick="Runtime.ClosePackage" title="Close the Package (loaded characters stay; a script running from it is ended)">Close</button>
+    </div>
+    @if (Package.Pack is { } pack)
+    {
+        var m = pack.Manifest;
+        <div class="package">
+            <dl class="now">
+                <dt>Id</dt><dd>@m.Id</dd>
+                <dt>Version</dt><dd>@m.Version</dd>
+                <dt>Format version</dt><dd>@m.FormatVersion.Major.@m.FormatVersion.Minor</dd>
+                @if (m.Description is { } description) { <dt>Description</dt><dd>@description.Resolve(Package.Languages)</dd> }
+                <dt>Languages</dt><dd>@string.Join(", ", m.Languages)</dd>
+            </dl>
+            <div class="package-lists">
+                <div>
+                    <h2>Characters <small>(@pack.Characters.Count)</small></h2>
+                    <table class="grid">
+                        @foreach (var c in pack.Characters)
+                        {
+                            <tr><td>@c.Id</td><td>@(c.Name?.Resolve(Package.Languages))</td>
+                                <td><button @onclick="() => Runtime.LoadPackageCharacter(c.Id)" title="Load this character into the player">Load</button></td></tr>
+                        }
+                    </table>
+                </div>
+                <div>
+                    <h2>Scripts <small>(@pack.Scripts.Count)</small></h2>
+                    <table class="grid">
+                        @foreach (var s in pack.Scripts)
+                        {
+                            <tr><td>@s.Id</td><td>@(s.Title?.Resolve(Package.Languages))</td><td class="muted">@(s.Language ?? "neutral")</td>
+                                <td class="muted" title="Entries">@string.Join(", ", s.Entries)</td>
+                                <td><button @onclick="() => OpenScript(s.Id)" title="Open the variant for the Resource language in the Script panel (the package is not changed)">Open</button></td></tr>
+                        }
+                    </table>
+                </div>
+                <div>
+                    <h2>Resources <small>(@pack.Resources.Count)</small></h2>
+                    <table class="grid">
+                        @foreach (var r in pack.Resources)
+                        {
+                            <tr><td>@r.Id</td><td class="muted">@r.Type</td><td class="muted">@(r.Language ?? "neutral")</td></tr>
+                        }
+                    </table>
+                </div>
+            </div>
+        </div>
+    }
+    <h2>Diagnostics <small>(@Package.Diagnostics.Count())</small></h2>
+    <ul class="list diagnostics">
+        @foreach (var row in Package.Diagnostics)
+        {
+            var d = row.Diagnostic;
+            <li class="severity-@d.Severity" title="@d.Detail">@row.Source · @d.Code (@(d.IsError ? "error" : "warning")) @d.Path @row.Position — @d.Message</li>
+        }
+        @if (Package.Report is { IsTruncated: true } report) { <li class="empty">@report.TotalDiagnostics diagnostics in all; the first @report.Diagnostics.Count are shown.</li> }
+    </ul>
+}
+
+@code {
+    [Parameter, EditorRequired] public PlayerRuntime Runtime { get; set; } = null!;
+    /// <summary>A package script was opened into the Script panel.</summary>
+    [Parameter] public EventCallback ScriptOpened { get; set; }
+    PackageSession Package => Runtime.Package;
+    PackValidationLevel level = PackValidationLevel.Deep;
+
+    void ChooseLanguage(ChangeEventArgs e)
+    {
+        Package.Language = string.IsNullOrEmpty(e.Value as string) ? null : (string)e.Value!;
+        Runtime.Script.LanguageChanged();
+    }
+
+    async Task OpenScript(string id)
+    {
+        if (Runtime.Script.OpenFromPackage(id)) await ScriptOpened.InvokeAsync();
+    }
+}

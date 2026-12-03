@@ -112,12 +112,24 @@ public sealed class ScriptSuiteTests
                     break;
                 case "script-run":
                     // CF §13.5: the run members; script events in time order, each with a time and a type; one record per execution.
-                    Assert.Equal(["audio", "calls", "end", "events", "executions", "final", "frames", "images", "requests", "script"], expected.Keys);
+                    // inspections only in fixtures with a debugInspect step (CF §13.5 Inspection)
+                    bool inspects = ((IEnumerable<object?>)input["steps"]!).Any(s => s is Map step && (string?)step.GetValueOrDefault("op") == "debugInspect");
+                    Assert.Equal(inspects
+                        ? ["audio", "calls", "end", "events", "executions", "final", "frames", "images", "inspections", "requests", "script"]
+                        : ["audio", "calls", "end", "events", "executions", "final", "frames", "images", "requests", "script"], expected.Keys);
                     var times = Items(expected, "script").Select(e => { Assert.IsType<string>(e["type"]); return (long)e["t"]!; }).ToList();
                     Assert.Equal(times.Order(), times);
                     var executions = Items(expected, "executions").Select(e => (long)e["execution"]!).ToList();
                     Assert.Equal(executions.Distinct().Count(), executions.Count);
                     Assert.All(Items(expected, "executions"), e => Assert.Contains((string)e["status"]!, new[] { "completed", "failed", "cancelled", "ended", "running" }));
+                    break;
+                case "script-semantic":
+                    // CF §13.7: completeness, the declared symbols in text order, the query results (and the built-in names on request)
+                    Assert.Equal(input.ContainsKey("builtins") ? ["builtins", "complete", "queries", "symbols"] : ["complete", "queries", "symbols"], expected.Keys);
+                    var lines = Items(expected, "symbols").Select(s => ((long)s["line"]!, (long)s["column"]!)).ToList();
+                    Assert.Equal(lines.Order(), lines);
+                    Assert.All(Items(expected, "symbols"), s => Assert.Equal(15, s.Count));
+                    Assert.Equal(((IEnumerable<object?>)input["queries"]!).Count(), ((IEnumerable<object?>)expected["queries"]!).Count());
                     break;
                 default: Assert.Fail(id + " has kind " + kind); break;
             }

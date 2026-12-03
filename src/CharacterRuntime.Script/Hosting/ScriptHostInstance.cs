@@ -105,10 +105,15 @@ public sealed class ScriptHostInstance : IDisposable
 
     // ─────────────────────────────────────────── debugger (§16.2) ───────────────────────────────────────────
 
-    /// <summary>The instance is suspended at a breakpoint or step: the script host does not advance (§9.3 "Paused execution").</summary>
+    /// <summary>The instance is suspended at a breakpoint, a step or a pause: the script host does not advance (§9.3 "Paused execution").</summary>
     public bool IsSuspended => !IsDisposed && Engine.IsSuspended;
     /// <summary>The statement the instance is suspended before, or null.</summary>
     public int? SuspendedStatement => IsSuspended ? Engine.PausedStatement : null;
+    /// <summary>Why the instance is suspended (§16.6 <i>Reasons</i>), or null when it is not.</summary>
+    public ScriptSuspendReason? SuspendReason => IsSuspended ? (ScriptSuspendReason)Engine.PausedReason : null;
+    /// <summary><c>suspendPending</c> (§16.6): a pause was requested with <see cref="Suspend"/> and has neither taken effect nor been
+    /// withdrawn. It takes effect before the next statement any execution of the instance runs, also one started later.</summary>
+    public bool IsSuspendPending => !IsDisposed && Engine.IsPauseRequested;
 
     /// <summary><c>setBreakpoints(statementIds)</c>: an execution pauses before such a statement or clause (§16.1 ids).</summary>
     public void SetBreakpoints(IEnumerable<int> statementIds)
@@ -118,34 +123,93 @@ public sealed class ScriptHostInstance : IDisposable
         Engine.SetBreakpoints(statementIds);
     }
 
-    /// <summary><c>suspend</c>: pauses before the next statement any execution of the instance runs.</summary>
+    /// <summary><c>suspend</c> (§16.6): requests a pause before the next statement any execution of the instance runs
+    /// (<see cref="IsSuspendPending"/>); it is reported by <c>script-paused</c> with reason <c>pause</c>. Nothing happens while the
+    /// instance is suspended. Withdraw a pending pause with <see cref="CancelSuspend"/>.</summary>
     public void Suspend() { ObjectDisposedException.ThrowIf(IsDisposed, this); Engine.RequestPause(); }
+    /// <summary><c>cancelSuspend</c> (§16.6): withdraws a pending pause; false when none was pending. It never resumes a suspended
+    /// instance and changes nothing else (breakpoints, an active step, executions, time).</summary>
+    public bool CancelSuspend() { ObjectDisposedException.ThrowIf(IsDisposed, this); return Engine.CancelPause(); }
     /// <summary><c>resume</c>: continues a suspended instance; the next <c>advance</c> continues from T.</summary>
     public void Resume() { ObjectDisposedException.ThrowIf(IsDisposed, this); Engine.Continue(); }
     public void StepInto() { ObjectDisposedException.ThrowIf(IsDisposed, this); Engine.StepInto(); }
     public void StepOver() { ObjectDisposedException.ThrowIf(IsDisposed, this); Engine.StepOver(); }
     public void StepOut() { ObjectDisposedException.ThrowIf(IsDisposed, this); Engine.StepOut(); }
 
-    /// <summary><c>frames(execution)</c>: the call stack of the execution (of its suspended branch when the instance is suspended in it),
-    /// innermost first, with the variables of each frame.</summary>
+    /// <summary>
+    /// <c>contexts()</c> (§16.6): a snapshot of the instance's execution contexts — every unfinished execution in start order, each as its
+    /// implicit branch followed by the branches of its running <c>Parallel</c> in source order, each followed by its nested contexts. A
+    /// finished branch stays listed (completed, failed or cancelled) while its <c>Parallel</c> still runs. Read-only: it changes nothing
+    /// in the instance.
+    /// </summary>
+    public IReadOnlyList<ScriptExecutionContext> GetExecutionContexts()
+    {
+        ObjectDisposedException.ThrowIf(IsDisposed, this);
+        return [.. Engine.Contexts().Select(v => new ScriptExecutionContext(this, v))];
+    }
+
+    /// <summary><c>frames(execution)</c>: the call stack of the execution (of its suspended context when the instance is suspended in
+    /// it, else of its implicit branch), innermost first, with the variables of each frame; arrays also list their first 1,000 elements
+    /// in <see cref="ScriptDebugVariable.Children"/>. Prefer <see cref="Frames(ScriptExecutionContext)"/>, which reads arrays in pages.</summary>
     public IReadOnlyList<ScriptDebugFrame> Frames(ScriptHostExecution execution)
     {
         ObjectDisposedException.ThrowIf(IsDisposed, this);
         ArgumentNullException.ThrowIfNull(execution);
         if (!ReferenceEquals(execution.Instance, this)) throw new ArgumentException("The execution belongs to another instance.", nameof(execution));
         var fiber = Engine.PausedFiber is { } paused && ReferenceEquals(paused.Execution, execution.Engine) ? paused : execution.Engine.Root;
-        return [.. Engine.Frames(fiber).Select(f => new ScriptDebugFrame(f.Procedure, f.Statement, [.. f.Variables.Select(View)]))];
+        return FramesOf(fiber, eagerElements: true);
     }
 
-    /// <summary>The module variables in declaration order.</summary>
-    public IReadOnlyList<ScriptDebugVariable> ModuleVariables()
+    /// <summary><c>frames(context)</c> (§16.6): the frames of a live execution context, innermost first, through the frames of its
+    /// enclosing contexts, with classified variables; arrays give their metadata (<see cref="ScriptDebugVariable.Array"/>) and no
+    /// elements. Empty when the context has not started, has finished or no longer exists. Reading frames changes nothing.</summary>
+    public IReadOnlyList<ScriptDebugFrame> Frames(ScriptExecutionContext context)
     {
         ObjectDisposedException.ThrowIf(IsDisposed, this);
-        return [.. Engine.ModuleVariables().Select(View)];
+        ArgumentNullException.ThrowIfNull(context);
+        if (!ReferenceEquals(context.Instance, this)) throw new ArgumentException("The context belongs to another instance.", nameof(context));
+        return FramesOf(context.Fiber, eagerElements: false);
     }
 
-    static ScriptDebugVariable View(ScriptVariableView v) =>
-        new(v.Name, v.Type, v.Scalar, v.Object?.SourceName, v.Children is null ? null : [.. v.Children.Select(View)]);
+    IReadOnlyList<ScriptDebugFrame> FramesOf(ScriptFiber fiber, bool eagerElements) =>
+        [.. Engine.Frames(fiber, eagerElements).Select(f => new ScriptDebugFrame(f.Procedure, f.Statement, [.. f.Variables.Select(v => ScriptDebugFacts.Variable(this, v))]))];
+
+    /// <summary>The module variables in declaration order; arrays also list their first 1,000 elements.</summary>
+    public IReadOnlyList<ScriptDebugVariable> ModuleVariables() => ModuleVariables(includeElements: true);
+
+    /// <summary>The module variables in declaration order (§16.6 <c>moduleVariables()</c>); with <paramref name="includeElements"/> false
+    /// arrays give their metadata only (read their elements with <see cref="GetArrayElements"/>).</summary>
+    public IReadOnlyList<ScriptDebugVariable> ModuleVariables(bool includeElements)
+    {
+        ObjectDisposedException.ThrowIf(IsDisposed, this);
+        return [.. Engine.ModuleVariables(includeElements).Select(v => ScriptDebugFacts.Variable(this, v))];
+    }
+
+    /// <summary>
+    /// <c>elements(array, start, count)</c> (§16.6): at most <paramref name="count"/> elements (at most 10,000 per call) of an array variable
+    /// this instance reported, from the 0-based position <paramref name="start"/> in index-tuple order with the last index varying fastest,
+    /// read from the array's current storage. Each element is named by its index tuple (<c>(1, 2)</c>); arrays inside elements give
+    /// metadata only. Empty when <paramref name="start"/> is at or after the element count.
+    /// </summary>
+    /// <exception cref="ArgumentException"><paramref name="array"/> is not an array variable of this instance.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="start"/> or <paramref name="count"/> is negative.</exception>
+    public IReadOnlyList<ScriptDebugVariable> GetArrayElements(ScriptDebugVariable array, long start, int count)
+    {
+        ObjectDisposedException.ThrowIf(IsDisposed, this);
+        ArgumentNullException.ThrowIfNull(array);
+        if (array.Storage is not { } storage || !ReferenceEquals(array.Owner, this)) throw new ArgumentException("Not an array variable of this instance.", nameof(array));
+        return [.. ScriptInstance.Elements(storage, start, count).Select(v => ScriptDebugFacts.Variable(this, v))];
+    }
+
+    /// <summary>The current metadata of an array variable this instance reported (the array may have changed since the variable was
+    /// read).</summary>
+    public ScriptArrayInfo GetArrayInfo(ScriptDebugVariable array)
+    {
+        ObjectDisposedException.ThrowIf(IsDisposed, this);
+        ArgumentNullException.ThrowIfNull(array);
+        if (array.Storage is not { } storage || !ReferenceEquals(array.Owner, this)) throw new ArgumentException("Not an array variable of this instance.", nameof(array));
+        return ScriptDebugFacts.ArrayInfo(storage);
+    }
 
     // ─────────────────────────────────────────── internals ───────────────────────────────────────────
 

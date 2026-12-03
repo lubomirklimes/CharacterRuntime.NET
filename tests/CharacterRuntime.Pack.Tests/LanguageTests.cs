@@ -82,6 +82,12 @@ public sealed class LanguageTests
         Assert.False(LanguageTags.AreEqual("en", "en-US"));
         Assert.True(LanguageTags.IsUndetermined("UND"));
         Assert.False(LanguageTags.IsUndetermined("und-x-a"));
+        // Only ASCII letters fold (§6.2): no Unicode case mapping.
+        Assert.False(LanguageTags.AreEqual("én", "ÉN"));
+        Assert.True(LanguageTags.AreEqual("én", "éN"));
+        Assert.False(LanguageTags.AreEqual("σ", "Σ"));
+        Assert.True(LanguageTags.AreEqual(null, null));
+        Assert.False(LanguageTags.AreEqual("en", null));
     }
 
     [Theory]
@@ -95,6 +101,20 @@ public sealed class LanguageTests
     [InlineData("fr", "en|de", -1)]
     [InlineData("*", "en|*", -1)]
     [InlineData("sr-Latn-RS", "sr-Cyrl|sr-Latn", 1)]
+    // Malformed preferred tags are looked up as given; a range left empty never matches the neutral variant (the "" tag) (§9).
+    [InlineData("-", "|cs", -1)]
+    [InlineData("-cs", "|cs", -1)]
+    [InlineData("--", "|cs", -1)]
+    [InlineData("-x-cs", "|cs", -1)]
+    [InlineData("-c-s", "|cs", -1)]
+    [InlineData("", "|cs", -1)]
+    [InlineData("cs_CZ", "|cs", -1)]
+    [InlineData("c", "|cs", -1)]
+    [InlineData("čs", "|cs", -1)]
+    [InlineData("CŠ", "|cs", -1)]
+    [InlineData("cs-", "|cs", 1)]
+    [InlineData("cs--", "|cs", 1)]
+    [InlineData("cs-abcdefghijklmnopqrstuvwxyz", "|cs", 1)]
     public void LookupTruncatesTheRange(string preferred, string available, int expected)
     {
         var tags = available.Split('|');
@@ -142,6 +162,18 @@ public sealed class LanguageTests
         Assert.Equal("EN", pack.SelectResource("only")!.Language);
         Assert.Null(pack.SelectResource("missing"));
         Assert.Null(pack.SelectScript("missing"));
+    }
+
+    [Fact]
+    public void AMalformedPreferredTagNeverSelectsTheNeutralVariant()
+    {
+        using var pack = Variants();
+        Assert.Equal("cs", pack.SelectResource("hi", ["-cs", "cs"])!.Language);
+        Assert.Equal("cs", pack.SelectResource("hi", ["-", "cs"])!.Language);
+        Assert.Equal("cs", pack.SelectResource("hi", ["--", "-x-cs", "", "cs"])!.Language);
+        Assert.Null(pack.SelectResource("hi", ["-cs"])!.Language);
+        Assert.Null(pack.SelectResource("hi", ["cs_CZ", "c", "čs"])!.Language);
+        Assert.Equal("EN", pack.SelectResource("only", ["-de-AT"])!.Language);
     }
 
     [Fact]

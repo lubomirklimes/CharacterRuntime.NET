@@ -321,6 +321,48 @@ public sealed class NativeBranchAndExitTests
         Assert.Equal([(1, 0)], Path(s.DrainEvents(), c)); Assert.Equal(RequestStatus.Completed, s.Find(c)!.Status);
     }
 
+    /// <summary>Updates from <paramref name="from"/> to <paramref name="to"/> in steps of <paramref name="step"/> ms, or (step 0) only at the
+    /// next due times.</summary>
+    static List<AnimationEvent> Drive(AnimationScheduler s, double from, double to, double step)
+    {
+        var events = new List<AnimationEvent>(s.DrainEvents());
+        double t = from;
+        for (int i = 0; i < 100_000 && t < to; i++)
+        {
+            t = Math.Min(to, step > 0 ? t + step : Math.Max(t, s.NextDue() ?? to));
+            s.Update(t); events.AddRange(s.DrainEvents());
+        }
+        return events;
+    }
+
+    [Theory] // CR (RT §2, §6): the exit-cycle error is the refused transition, at the end of the frame being left, however the host ticks fall
+    [InlineData(false, 0)] [InlineData(false, 1)] [InlineData(false, 5)] [InlineData(false, 10)] [InlineData(false, 20)] [InlineData(false, 3000)]
+    [InlineData(true, 0)] [InlineData(true, 1)] [InlineData(true, 10)] [InlineData(true, 2560)] [InlineData(true, 2570)] [InlineData(true, 3000)]
+    public void TheExitCycleErrorIsAtTheEndOfTheFrameBeingLeftForEveryHostTick(bool limit, double step)
+    {
+        // limit: a branch loop on frame 1 (a draw every time) ends after 256 exit transitions; otherwise the cycle 1 → 2 → 1 ends at once.
+        var frames = limit ? new[] { F(1000, 1), F(10, -2, branches: [(1, 100)]), F(10, -1) } : [F(1000, 1), F(10, 2), F(10, 1)];
+        var s = new AnimationScheduler([Anim("A", frames), Anim("B", F())], new Script(0));
+        long a = s.Request("A", 0); s.Update(50); Assert.True(s.Cancel(a, 50));
+        long b = s.Request("B", 50);
+        var events = Drive(s, 50, 3000, step);
+        double end = limit ? 50 + 257 * 10 : 70;
+        Assert.Equal(end, Assert.Single(events, e => e.Kind == "exit-cycle").TimeMs);
+        Assert.Equal(end, events.Single(e => e.Kind == "frame" && e.AnimationIndex == 1).TimeMs);
+        Assert.Equal((RequestStatus.Completed, (double?)(end + 100)), (s.Find(b)!.Status, s.Find(b)!.EndedAtMs));
+    }
+
+    [Theory] // CR (RT §2, §4.2): an invalid random sample fails the request at the end of the frame whose branch draw it is
+    [InlineData(0)] [InlineData(1)] [InlineData(5)] [InlineData(10)] [InlineData(20)] [InlineData(100)]
+    public void AnInvalidRandomSampleFailsTheRequestAtTheEndOfTheFrameBeingLeft(double step)
+    {
+        var s = new AnimationScheduler([Anim("A", F(10), F(10, branches: [(0, 50)]))], new Script(100));
+        long a = s.Request("A", 0);
+        Drive(s, 0, 100, step);
+        var r = s.Find(a)!;
+        Assert.Equal((RequestStatus.Failed, RequestFailureCodes.RandomSample, (double?)20), (r.Status, r.FailureCode, r.EndedAtMs));
+    }
+
     [Fact] // Native: "the cap terminates a branch loop" (exit −2 frame whose 100 % branch targets itself)
     public void TheTransitionCapTerminatesABranchLoopOnAnExitPath()
     {

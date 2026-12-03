@@ -519,28 +519,39 @@ public sealed class ZipProfileTests
     }
 
     [Fact]
-    public void LocalHeadersAndDataMustLieInsideTheArchive()
+    public void LocalHeadersMustLieBeforeTheCentralDirectory()
     {
-        // Ranges inside or after the central directory overlap it (row 12), wherever they end.
-        var l = Layout(); l.U32(l.Central[1] + L.CentralLocalOffset, (uint)l.Bytes.Length - 10);
-        Assert.Equal("overlapping-entries", Code(l.Bytes));
-        l = Layout(); l.U32(l.Central[1] + L.CentralLocalOffset, 0xFFFFFF00);
-        Assert.Equal("overlapping-entries", Code(l.Bytes));
-        // Data running past the archive's end.
-        l = Layout(z => z.Items[1].Descriptor = 16);
+        // CharacterPack.md §10.1 row 10: at an offset inside the central directory or the end record, or past the archive, there is no
+        // local header (archive-structure), whatever bytes are there; row 12 (overlapping-entries) is never reached.
+        foreach (var at in new Func<L, long>[] { z => z.CentralStart, z => z.CentralStart + 4, z => z.Central[1], z => z.End,
+            z => z.CentralStart - 10, z => z.Bytes.Length - 10, z => z.Bytes.Length, _ => 0xFFFFFF00, _ => 0xFFFFFFFF })
+        {
+            var m = Layout(); m.U32(m.Central[1] + L.CentralLocalOffset, (uint)at(m));
+            Assert.Equal("archive-structure", Code(m.Bytes));
+        }
+        // A local name and extra field running into the central directory.
+        var l = Layout(); l.U16(l.Local[1] + 28, 0xFFFF);
+        Assert.Equal("archive-structure", Code(l.Bytes));
+    }
+
+    [Fact]
+    public void DataRunningIntoTheCentralDirectoryIsFoundByRows11And12()
+    {
+        // Under flag bit 3, data running past the archive's end or into the central directory: no descriptor ends there (row 11).
+        var l = Layout(z => z.Items[1].Descriptor = 16);
         l.U32(l.Central[1] + L.CentralCompressed, (uint)l.Bytes.Length);
-        Assert.Equal("overlapping-entries", Code(l.Bytes));
-        // Data running into the central directory by one byte.
+        Assert.Equal("archive-structure", Code(l.Bytes));
         l = Layout(z => z.Items[1].Descriptor = 16);
         l.U32(l.Central[1] + L.CentralCompressed, l.ReadU32(l.Central[1] + L.CentralCompressed) + 17);
-        Assert.Equal("overlapping-entries", Code(l.Bytes));
-        // A local extra length running past the archive.
-        l = Layout(); l.U16(l.Local[1] + 28, 0xFFFF);
+        Assert.Equal("archive-structure", Code(l.Bytes));
+        // Without a descriptor the range overlaps the central directory (row 12).
+        l = Layout();
+        l.U32(l.Local[1] + L.LocalCompressed, 0x7FFFFF00); l.U32(l.Central[1] + L.CentralCompressed, 0x7FFFFF00);
         Assert.Equal("overlapping-entries", Code(l.Bytes));
     }
 
     [Fact]
-    public void ALocalHeaderInsideACentralRecordCommentOverlapsTheCentralDirectory()
+    public void ALocalHeaderInsideACentralRecordCommentIsNotALocalHeader()
     {
         // The character's local header and data are copied into the last central record's comment and its record points there: other
         // tools that do not check the ranges read the entry from inside the central directory.
@@ -551,7 +562,7 @@ public sealed class ZipProfileTests
         Assert.Equal(local, l.Bytes[comment..(comment + local.Length)]);
         l.U32(l.Central[1] + L.CentralLocalOffset, (uint)comment);
         var error = Error(l.Bytes);
-        Assert.Equal("overlapping-entries", error?.Code);
+        Assert.Equal("archive-structure", error?.Code);
         Assert.Equal("characters/robot.acs", error?.Path);
     }
 

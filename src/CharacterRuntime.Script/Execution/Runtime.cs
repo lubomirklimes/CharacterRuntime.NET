@@ -173,9 +173,11 @@ sealed class SleepWait(double deadline) : Wait
     public override bool IsSatisfied(ScriptInstance instance) => instance.Host.Now >= Deadline;
 }
 
-sealed class OperationWait(ScriptOperation operation) : Wait
+sealed class OperationWait(ScriptOperation operation, bool hostCall) : Wait
 {
     public ScriptOperation Operation { get; } = operation;
+    /// <summary>A host member call (§10.2) rather than a character request (§8.3), for inspection (§16.6 <c>wait</c>).</summary>
+    public bool IsHostCall { get; } = hostCall;
     public override bool IsSatisfied(ScriptInstance instance) => !Operation.IsPending;
     public override void Abandon() => Operation.Abandon();
 }
@@ -208,6 +210,15 @@ sealed class PauseWait : Wait
 {
     public bool Released;
     public override bool IsSatisfied(ScriptInstance instance) => Released && !instance.IsSuspended;
+}
+
+/// <summary>A <c>Parallel</c> stopped starting its branches because the debugger suspended the instance inside the branch it was starting
+/// (§16.6 <i>Suspension points</i>): the remaining branches start, in <see cref="ScriptInstance.Settle"/>, right after that branch has
+/// reached its next blocking point or finished. Never satisfied by itself: the instance resumes the held fibers explicitly.</summary>
+sealed class HoldWait(ScriptFiber child) : Wait
+{
+    public ScriptFiber Child { get; } = child;
+    public override bool IsSatisfied(ScriptInstance instance) => false;
 }
 
 /// <summary>

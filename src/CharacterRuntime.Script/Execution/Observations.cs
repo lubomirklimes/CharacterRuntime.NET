@@ -41,8 +41,9 @@ internal sealed record ScriptEventRemoved(string Event, ScriptObject Source, IRe
 /// <summary><c>script-error</c>: every error, handled or not (§12.1).</summary>
 internal sealed record ScriptErrorRaised(ScriptExecution Execution, ScriptErrorInfo Error, bool Handled) : ScriptObservation;
 
-/// <summary><c>script-paused</c> (decision E.2): <see cref="ByBreakpoint"/> true for <c>breakpoint</c>, false for <c>step</c>.</summary>
-internal sealed record ScriptPaused(ScriptExecution Execution, int Statement, bool ByBreakpoint, IReadOnlyList<ScriptStackEntry> CallStack) : ScriptObservation;
+/// <summary><c>script-paused</c> (§16.4, §16.6): the suspended context (execution and branch path), the statement, the reason and the call
+/// stack, captured at the suspension point.</summary>
+internal sealed record ScriptPaused(ScriptExecution Execution, IReadOnlyList<int> Branch, int Statement, SuspendReason Reason, IReadOnlyList<ScriptStackEntry> CallStack) : ScriptObservation;
 
 /// <summary><c>script-ended</c>.</summary>
 internal sealed record ScriptEnded(ScriptExecution Execution, ScriptExecutionStatus Status, ScriptErrorInfo? Error) : ScriptObservation;

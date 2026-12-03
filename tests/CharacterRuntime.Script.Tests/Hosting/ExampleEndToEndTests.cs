@@ -8,7 +8,7 @@ using static CharacterRuntime.Tests.Baseline.SyntheticAcs;
 namespace CharacterRuntime.Script.Tests.Hosting;
 
 /// <summary>
-/// End to end: the approved examples (CharacterScript/examples, copied to Examples/) run unchanged through a script host on a manual
+/// End to end: the approved examples (conformance/examples/script) run unchanged through a script host on a manual
 /// clock with a synthetic character that has every animation they use, host-bound characters, the <c>CodeEditor</c> host object of
 /// CharacterScript.md §10.2 and resources from a resolver; host input arrives between advances. The transcript is what a viewer of the
 /// characters would see: every speech text in order, with its agent and logical start time, plus the events the script raised.

@@ -81,8 +81,8 @@ internal sealed class InstancePort(ScriptHostInstance instance, ScriptBindings b
             },
             ScriptPaused s => new()
             {
-                Type = "script-paused", TimeMs = t, Instance = instance, Execution = instance.Wrap(s.Execution), Statement = s.Statement,
-                Reason = s.ByBreakpoint ? "breakpoint" : "step", CallStack = [.. s.CallStack.Select(ScriptHostExecution.Frame)],
+                Type = "script-paused", TimeMs = t, Instance = instance, Execution = instance.Wrap(s.Execution), Branch = s.Branch, Statement = s.Statement,
+                Reason = ScriptDebugFacts.ReasonText(s.Reason), CallStack = [.. s.CallStack.Select(ScriptHostExecution.Frame)],
             },
             ScriptEnded s => new()
             {

@@ -45,6 +45,23 @@ public static partial class PackSuite
             (R("resource", "only-cs", "en"), Got("only-cs", "cs", "text/plain", onlyCs)),
             (R("resource", "nothing", "en"), Error("unknown-id")),
         ]);
+        // Preferred tags are host input and are not validated: a malformed tag is looked up as given. A range that shrinks to nothing
+        // ("-", "-cs") matches nothing; the language-neutral variant has no language, so it is never a step-1 match (only step 2).
+        Read("P01-language-malformed-preferences", "Malformed preferred tags are looked up as given; a range left empty never matches the neutral variant", rules,
+            "pack-languages",
+        [
+            (R("resource", "farewell", "-cs", "cs"), Got("farewell", "cs", "text/plain", csBye)),
+            (R("resource", "farewell", "-", "cs"), Got("farewell", "cs", "text/plain", csBye)),
+            (R("resource", "farewell", "--", "-x-cs", "cs"), Got("farewell", "cs", "text/plain", csBye)),
+            (R("resource", "farewell", "", "cs"), Got("farewell", "cs", "text/plain", csBye)),
+            (R("resource", "farewell", "-cs"), Got("farewell", null, "text/plain", bye)),
+            (R("resource", "farewell", "cs-"), Got("farewell", "cs", "text/plain", csBye)),
+            (R("resource", "farewell", "cs-abcdefghijklmnopqrstuvwxyz"), Got("farewell", "cs", "text/plain", csBye)),
+            (R("resource", "farewell", "cs_CZ", "c"), Got("farewell", null, "text/plain", bye)),
+            (R("resource", "farewell", "čs", "CŠ"), Got("farewell", null, "text/plain", bye)),
+            (R("resource", "greeting", "-de", "de-AT-"), Got("greeting", "de-AT", "text/plain", deAt)),
+            (R("resource", "greeting", "-de"), Got("greeting", "en", "text/plain", en)),
+        ]);
         Read("P01-language-default-preferences", "Without preferences the package's languages are the preference list", rules, "pack-languages",
         [
             (R("resource", "greeting"), Got("greeting", "en", "text/plain", en)),
@@ -95,6 +112,19 @@ public static partial class PackSuite
         // local headers (row 10)
         Bad("local-signature-wrong", "A central record points at bytes without the local header signature", "archive-structure", Set(L.Local[2] + 3, "05"));
         Bad("local-offset-wrong", "A central record points one byte past its local header", "archive-structure", U32(L.Central[1] + 42, L.Local[1] + 1));
+        // An offset that leaves no local header before the central directory is row 10 (no local header there), not row 12 (§10.1).
+        Bad("local-offset-into-central-directory", "A local header offset 4 bytes into the central directory: no local header there", "archive-structure",
+            U32(L.Central[2] + 42, cd + 4));
+        Bad("local-offset-at-central-record", "A local header offset at the first central record (50 4B 01 02): no local header there", "archive-structure",
+            U32(L.Central[2] + 42, cd));
+        Bad("local-offset-at-end-record", "A local header offset at the end record (50 4B 05 06): no local header there", "archive-structure",
+            U32(L.Central[2] + 42, end));
+        Bad("local-offset-past-archive", "A local header offset 0xFFFFFF00, past the end of the archive: no local header there", "archive-structure",
+            U32(L.Central[2] + 42, 0xFFFFFF00));
+        Bad("local-header-reaches-central-directory", "A local header offset 10 bytes before the central directory: its 30 fixed bytes cannot lie before it",
+            "archive-structure", U32(L.Central[2] + 42, cd - 10));
+        Bad("descriptor-entry-reaches-central-directory", "Under flag bit 3 a compressed size 20 bytes too long: no descriptor ends at the central directory (row 11)",
+            "archive-structure", U32(L.Central[2] + 20, readmeCompressed + 20));
         Bad("local-name-differs", "The local name differs from the central name", "archive-structure", Set(L.Local[0] + 30, "43"));
         Bad("local-method-differs", "The local method differs from the central method", "archive-structure", U16(L.Local[0] + 8, 0));
         Bad("local-flags-differ", "The local flags differ from the central flags", "archive-structure", U16(L.Local[0] + 6, 2));
@@ -146,6 +176,15 @@ public static partial class PackSuite
         int quizCompressed = Deflate.Encode(Quiz, DeflateStyle.Fixed).Length;
         Open("P02-entry-overlaps-central-directory", "The last entry's compressed size reaches 10 bytes into the central directory", ["CP §10.1"], "pack-basic",
             Error("overlapping-entries"), [U32(B.Central[12] + 20, quizCompressed + 10), U32(B.Local[12] + 18, quizCompressed + 10)]);
+        Open("P02-entry-runs-past-archive", "The last entry's compressed size 0x7FFFFF00 runs past the end of the archive: its range overlaps the central directory",
+            ["CP §10.1"], "pack-basic", Error("overlapping-entries"), [U32(B.Central[12] + 20, 0x7FFFFF00), U32(B.Local[12] + 18, 0x7FFFFF00)]);
+        // A complete local header that agrees with its central record, written inside that record's own extra field: bytes inside the
+        // central directory are never a local header (row 10), whatever they contain.
+        var (inCentralBytes, IC) = ZipWriter.Write([ManifestEntry(GuideManifest()), guideZ,
+            new ZipEntry { Name = "docs/inner.txt", Data = innerData, CentralExtra = [.. innerLocal, .. innerData] }]);
+        Open("P02-local-header-in-central-directory", "A central record pointing at a matching local header inside its own extra field (in the central directory)",
+            ["CP §10.1"], Archive("pack-local-header-in-central-directory", inCentralBytes), Error("archive-structure"),
+            [U32(IC.Central[2] + 42, IC.Central[2] + 46 + "docs/inner.txt".Length)]);
         Open("P02-total-size-limit", "Nine entries declaring 128 MiB each (1,152 MiB above the 1 GiB total)", ["CP §10.1", "CP §13"],
             Archive("pack-total-size", ZipWriter.Write([ManifestEntry(GuideManifest()), guideZ, .. Enumerable.Range(1, 9).Select(i =>
                 new ZipEntry { Name = $"data/part{i}.bin", Data = Text("x"), Method = 8, UncompressedSizeOverride = 134_217_728 })]).Bytes), Error("size-limit"));

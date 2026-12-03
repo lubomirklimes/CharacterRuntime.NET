@@ -1,8 +1,22 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- CharacterPlayer.Wpf: the reference Windows character player. It references only the WPF runtime adapter (and through it
-       CharacterRuntime.Core and CharacterRuntime.Acs) and uses only their public API (enforced by ArchitectureTests). -->
+  <!-- CharacterPlayer.Wpf: the reference Windows character player. It references the WPF runtime adapter (and through it CharacterRuntime.Core
+       and CharacterRuntime.Acs) and the optional Script, Pack and ScriptPack modules, and uses only their public API (enforced by
+       ArchitectureTests). -->
   <PropertyGroup><OutputType>WinExe</OutputType><TargetFramework>net10.0-windows</TargetFramework><UseWPF>true</UseWPF><EnableWindowsTargeting>true</EnableWindowsTargeting><AssemblyName>CharacterPlayer.Wpf</AssemblyName><RootNamespace>CharacterPlayer.Wpf</RootNamespace><ApplicationManifest>app.manifest</ApplicationManifest></PropertyGroup>
-  <ItemGroup><ProjectReference Include="../../src/CharacterRuntime.Wpf/CharacterRuntime.Wpf.csproj"/></ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/CharacterRuntime.Wpf/CharacterRuntime.Wpf.csproj"/>
+    <ProjectReference Include="../../src/CharacterRuntime.Script/CharacterRuntime.Script.csproj"/>
+    <ProjectReference Include="../../src/CharacterRuntime.Pack/CharacterRuntime.Pack.csproj"/>
+    <ProjectReference Include="../../src/CharacterRuntime.ScriptPack/CharacterRuntime.ScriptPack.csproj"/>
+  </ItemGroup>
   <!-- The Code panel shows the very file that is compiled here (the examples always match the real API). -->
   <ItemGroup><EmbeddedResource Include="Examples/ApiExamples.cs" LogicalName="CharacterPlayer.Wpf.ApiExamples.cs"/></ItemGroup>
+  <!-- Bundled scripts of the Script tab's New menu: the conformance examples themselves (linked, not copied). -->
+  <ItemGroup>
+    <EmbeddedResource Include="../../conformance/examples/script/01-introduction.charscript" Link="Examples/Scripts/01-introduction.charscript" LogicalName="CharacterPlayer.Wpf.Scripts.01-introduction.charscript"/>
+    <EmbeddedResource Include="../../conformance/examples/script/07-dialogue.charscript" Link="Examples/Scripts/07-dialogue.charscript" LogicalName="CharacterPlayer.Wpf.Scripts.07-dialogue.charscript"/>
+    <EmbeddedResource Include="../../conformance/examples/script/08-parallel.charscript" Link="Examples/Scripts/08-parallel.charscript" LogicalName="CharacterPlayer.Wpf.Scripts.08-parallel.charscript"/>
+    <EmbeddedResource Include="../../conformance/examples/script/10-character-events.charscript" Link="Examples/Scripts/10-character-events.charscript" LogicalName="CharacterPlayer.Wpf.Scripts.10-character-events.charscript"/>
+    <EmbeddedResource Include="../../conformance/examples/script/18-movement-path.charscript" Link="Examples/Scripts/18-movement-path.charscript" LogicalName="CharacterPlayer.Wpf.Scripts.18-movement-path.charscript"/>
+  </ItemGroup>
 </Project>

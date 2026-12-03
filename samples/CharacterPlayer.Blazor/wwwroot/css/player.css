@@ -47,3 +47,28 @@ label { display: block; margin: 3px 0; }
 .status-Completed { color: #2a7a2a; } .status-Cancelled, .status-Interrupted { color: #9a6a00; } .status-Failed { color: #a33; }
 .trace-title { font-size: 16px; margin: 8px; }
 #trace-result { margin: 8px; font-size: 12px; white-space: pre-wrap; }
+.tabs { display: flex; gap: 2px; }
+.tab { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 6px 8px 3px; }
+.tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+.tab small { text-transform: none; letter-spacing: 0; margin-left: 3px; }
+.script-bar { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin: 4px 0; }
+.script-bar .button, .script-bar button { padding: 2px 8px; text-decoration: none; }
+select.compact { width: auto; padding: 2px 4px; }
+select.new-script { width: 6.5em; }
+.inline { display: inline-flex; align-items: center; gap: 4px; margin: 0 4px; }
+.muted { color: var(--muted); }
+.warn { color: #9a6a00; }
+.script-status { padding: 2px 8px; border-radius: 10px; background: #eef4fa; font-size: 12px; }
+.status-Running, .status-Pausing { background: #e1f5e1; } .status-Paused { background: #fdeccb; } .status-Failed, .status-Invalid { background: #f9dede; }
+.script-info { margin: 2px 0 4px; color: var(--muted); font-size: 12px; min-height: 1.2em; }
+.script-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 40%); gap: 8px; flex: 1; min-height: 260px; }
+textarea.code { font-family: Consolas, monospace; font-size: 12px; line-height: 1.35; resize: none; height: 100%; min-height: 260px; tab-size: 4; white-space: pre; }
+.script-side { overflow: auto; min-height: 0; }
+.script-side h2, .package h2, .center > h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 6px 0 4px; }
+.script-log { max-height: 30vh; min-height: 80px; }
+.grid { border-collapse: collapse; width: 100%; font-size: 12px; }
+.grid td { padding: 2px 4px; border-bottom: 1px solid #eef4fa; vertical-align: middle; }
+.diagnostics li { white-space: normal; font-size: 12px; }
+.severity-Error { color: #a33; } .severity-Warning { color: #9a6a00; }
+.package-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; margin-top: 6px; }
+.center > .list.diagnostics, .center > .note { margin-top: 2px; }

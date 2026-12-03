@@ -6,7 +6,7 @@ using CharacterRuntime.Wpf;
 
 namespace CharacterPlayer.Wpf;
 
-/// <summary>CharacterPlayer.Wpf [character.acs …] [--desktop] [--seed N]: starts the player (no scenario or previous session is loaded
+/// <summary>CharacterPlayer.Wpf [character.acs | package.charpack | script.charscript …] [--desktop] [--seed N]: starts the player (no scenario or previous session is loaded
 /// automatically; only the files on the command line are opened).</summary>
 public partial class App : Application
 {

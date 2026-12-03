@@ -7,7 +7,7 @@ namespace CharacterRuntime.Conformance;
 /// The fixture kind <c>script-run</c> (Conformance.md §13.5, §13.6): a script on the runtime and the script host, driven by the runtime
 /// steps of §6.1 and the script steps. The as-written run (<see cref="ScriptRunSession"/>) is the result; a fixture without host input
 /// is also run as <c>step10</c>, <c>step70</c> and <c>oracle</c>, and each must give the as-written <c>script</c>, <c>executions</c>,
-/// <c>requests</c>, <c>calls</c>, <c>final</c> and <c>end</c>, and per agent the same <c>events</c> and <c>audio</c>; a difference fails
+/// <c>requests</c>, <c>calls</c>, <c>inspections</c>, <c>final</c> and <c>end</c>, and per agent the same <c>events</c> and <c>audio</c>; a difference fails
 /// the fixture with <c>"&lt;variant&gt;:&lt;path&gt;"</c> (§12.4) through <see cref="GranularityException"/>.
 /// </summary>
 static class ScriptRunKind
@@ -51,8 +51,10 @@ static class ScriptRunKind
             }
             return map;
         }
-        return Obj(("script", result["script"]), ("executions", result["executions"]), ("requests", result["requests"]), ("calls", result["calls"]),
+        var comparable = Obj(("script", result["script"]), ("executions", result["executions"]), ("requests", result["requests"]), ("calls", result["calls"]),
             ("final", result["final"]), ("end", result["end"]), ("events", PerAgent(result["events"])), ("audio", PerAgent(result["audio"])));
+        if (result.TryGetValue("inspections", out var inspections)) comparable["inspections"] = inspections;
+        return comparable;
     }
 }
 
