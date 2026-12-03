@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The pack bridge (CharacterPack.md §12.2): connects CharacterRuntime.Script and CharacterRuntime.Pack, which do not reference
+       each other. Implements the pack's script checker port and the script resolver over an opened package. -->
+  <PropertyGroup><IsAotCompatible>true</IsAotCompatible><IsTrimmable>true</IsTrimmable></PropertyGroup>
+  <PropertyGroup><IsPackable>true</IsPackable><PackageId>CharacterRuntime.ScriptPack</PackageId><Description>Bridge between CharacterRuntime.Script and CharacterRuntime.Pack: runs and validates CharacterScript documents from .charpack packages.</Description><PackageTags>acs;microsoft-agent;character;basic;script;package</PackageTags></PropertyGroup>
+  <ItemGroup><SupportedPlatform Include="browser" /></ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../CharacterRuntime.Script/CharacterRuntime.Script.csproj"/>
+    <ProjectReference Include="../CharacterRuntime.Pack/CharacterRuntime.Pack.csproj"/>
+  </ItemGroup>
+  <ItemGroup><InternalsVisibleTo Include="CharacterRuntime.Script.Tests" /><InternalsVisibleTo Include="CharacterRuntime.Conformance" /></ItemGroup>
+</Project>

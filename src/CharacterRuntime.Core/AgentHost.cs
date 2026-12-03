@@ -48,6 +48,15 @@ public sealed class AgentHost : IDisposable, IAsyncDisposable
         foreach (var agent in list) all.AddRange(agent.Advance(now));
         return all;
     }
+    /// <summary>The earliest <see cref="CharacterAgent.NextDueTime"/> of this host's agents, or null when none has scheduled work (extension
+    /// R2, Runtime.md §4.7). A host that sleeps until this time (or until a call or an asynchronous completion) misses no work.</summary>
+    public double? NextDueTime()
+    {
+        CharacterAgent[] list; lock (gate) { if (disposed) return null; list = agents.ToArray(); }
+        double? due = null;
+        foreach (var agent in list) if (agent.NextDueTime() is double t && (due == null || t < due)) due = t;
+        return due;
+    }
     /// <summary>Advances a manual clock in steps until <paramref name="done"/> holds or <paramref name="maxMs"/> passed (deterministic hosts).</summary>
     public void RunUntil(Func<bool> done, double stepMs = 10, double maxMs = 600_000)
     {

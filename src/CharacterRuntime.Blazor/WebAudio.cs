@@ -24,17 +24,18 @@ public readonly record struct BrowserAudioStatistics(int Clips, long Bytes, long
 /// aligned with the runtime clock. Evicting a clip releases the page's buffer; a voice that is playing it keeps it until it ends.</remarks>
 public sealed class BrowserAudio : IDisposable
 {
-    sealed class Clip(int id, WaveAudio audio, long cost)
+    sealed class Clip(int id, object audio, long cost)
     {
         public int Id { get; } = id;
-        public WaveAudio Audio { get; } = audio;
+        /// <summary>The cache key: a <see cref="WaveAudio"/> clip or an <see cref="EncodedAudio"/> speech (both immutable).</summary>
+        public object Audio { get; } = audio;
         public long Cost { get; } = cost;
         public Task<bool>? Decoding;
         public bool Failed;
     }
     readonly IBrowserBridge bridge;
     readonly Action<string>? report;
-    readonly Dictionary<WaveAudio, LinkedListNode<Clip>> clips = new(ReferenceEqualityComparer.Instance);
+    readonly Dictionary<object, LinkedListNode<Clip>> clips = new(ReferenceEqualityComparer.Instance);
     readonly LinkedList<Clip> order = new(); // first = most recently used
     readonly List<WebAudioSink> sinks = [];
     long bytes, peak, loads, hits, evictions, plays, skipped;
@@ -101,6 +102,28 @@ public sealed class BrowserAudio : IDisposable
         bytes += cost; if (bytes > peak) peak = bytes;
         return entry.Failed ? (entry.Id, null, "the browser could not create an audio buffer") : (entry.Id, entry.Decoding, null);
     }
+    /// <summary>The page buffer of encoded speech audio (R3, Runtime.md §16.5): decoded by the browser (<c>decodeAudioData</c>,
+    /// asynchronous). Its decoded size is unknown until then; it is accounted as 48 kHz stereo for the declared duration.</summary>
+    internal (int Id, Task<bool>? Pending, string? Problem) Ensure(EncodedAudio encoded)
+    {
+        if (clips.TryGetValue(encoded, out var node))
+        {
+            hits++; order.Remove(node); order.AddFirst(node);
+            var c = node.Value;
+            return c.Failed ? (c.Id, null, "the browser could not decode this audio") : (c.Id, c.Decoding is { IsCompleted: false } d ? d : null, null);
+        }
+        long cost = (long)Math.Ceiling(encoded.DurationMs / 1000.0 * 48_000) * 2 * 4;
+        if (cost > Options.MaxClipBytes) return (0, null, $"audio of {cost / 1024} KiB exceeds the audio budget");
+        while ((bytes + cost > Options.MaxClipBytes || clips.Count >= Options.MaxClips) && order.Last is { } last) Evict(last);
+        var entry = new Clip(++nextClip, encoded, cost);
+        loads++;
+        bridge.AudioStoreEncoded(entry.Id, encoded.Data.ToArray());
+        entry.Decoding = bridge.AudioDecodeAsync(entry.Id);
+        entry.Decoding.ContinueWith(t => entry.Failed = !t.IsCompletedSuccessfully || !t.Result, TaskScheduler.Default);
+        clips.Add(encoded, order.AddFirst(entry));
+        bytes += cost; if (bytes > peak) peak = bytes;
+        return (entry.Id, entry.Decoding, null);
+    }
     void Evict(LinkedListNode<Clip> node)
     {
         order.Remove(node); clips.Remove(node.Value.Audio); bytes -= node.Value.Cost; evictions++;
@@ -156,7 +179,7 @@ public sealed class BrowserAudio : IDisposable
 /// starts the clip at the runtime's offset; <see cref="Stop"/> stops it (and cancels a start that waits for decoding). Never throws for
 /// platform conditions: autoplay blocking, a missing decoder or an unsupported clip is reported in <see cref="Status"/> and the cue is skipped.
 /// </summary>
-public sealed class WebAudioSink : IAudioSink
+public sealed class WebAudioSink : IEncodedAudioSink
 {
     readonly BrowserAudio audio;
     long generation;
@@ -206,14 +229,53 @@ public sealed class WebAudioSink : IAudioSink
         }, CurrentScheduler());
     }
     void Start(int id, WaveAudio clip, double offsetMs)
+        => Start(id, $"{clip.CodecName}{(clip.IsDecoded ? " (decoded to 16-bit PCM)" : clip.PlayableFormat == WavePlayableFormat.MpegLayer3 ? " (browser MPEG decoder)" : "")} {clip.SampleRate} Hz", offsetMs);
+    bool Start(int id, string what, double offsetMs)
     {
         if (audio.Bridge.AudioPlay(VoiceId, id, offsetMs / 1000.0))
         {
             audio.Played();
-            Status = $"{Role}: Web Audio playing {clip.CodecName}{(clip.IsDecoded ? " (decoded to 16-bit PCM)" : clip.PlayableFormat == WavePlayableFormat.MpegLayer3 ? " (browser MPEG decoder)" : "")} {clip.SampleRate} Hz from {offsetMs:0} ms.";
+            Status = $"{Role}: Web Audio playing {what} from {offsetMs:0} ms.";
             audio.Report(Status);
+            return true;
         }
-        else Skip($"{Role}: Web Audio refused the start (context {audio.State}); cue skipped.");
+        Skip($"{Role}: Web Audio refused the start (context {audio.State}); cue skipped.");
+        return false;
+    }
+
+    /// <summary>Encoded speech (R3, Runtime.md §16.5): the browser decodes it (<c>decodeAudioData</c>); the start waits for the decoding and
+    /// adds its delay to the offset, as for MPEG clips. Every condition that keeps it silent goes to <paramref name="problem"/> (the runtime
+    /// raises at most one <c>speech-audio</c> error per speech); the runtime stops the voice at the speech end, so longer audio is cut there.</summary>
+    public void PlayEncoded(EncodedAudio encoded, double offsetMs, Action<string> problem)
+    {
+        ArgumentNullException.ThrowIfNull(encoded); ArgumentNullException.ThrowIfNull(problem);
+        ObjectDisposedException.ThrowIf(disposed, this);
+        Stop();
+        if (!double.IsFinite(offsetMs) || offsetMs < 0) offsetMs = 0;
+        void Fail(string status) { Skip(status); problem(status); }
+        string state = audio.State;
+        if (state != "running")
+        {
+            Fail(state == "suspended" ? $"{Role}: audio is waiting for a user gesture (browser autoplay policy); speech audio skipped." : $"{Role}: Web Audio is {state}; speech audio skipped.");
+            return;
+        }
+        var (id, pending, trouble) = audio.Ensure(encoded);
+        string what = $"{encoded.MediaType} (browser decoder, declared {encoded.DurationMs} ms)";
+        if (trouble != null) { Fail($"{Role}: {encoded.MediaType} not played: {trouble}."); return; }
+        if (pending == null) { if (!Start(id, what, offsetMs)) problem(Status); return; }
+        long token = generation; double requested = audio.Bridge.Now(); IsPending = true;
+        pending.ContinueWith(t =>
+        {
+            if (token != generation || disposed || audio.Disposed) return;
+            if (!t.IsCompletedSuccessfully || !t.Result) Fail($"{Role}: the browser could not decode {encoded.MediaType}; speech audio skipped.");
+            else
+            {
+                double offset = offsetMs + Math.Max(0, audio.Bridge.Now() - requested);
+                if (offset >= encoded.DurationMs) Skip($"{Role}: decoded too late ({offset:0} ms); speech audio skipped.");
+                else if (!Start(id, what, offset)) problem(Status);
+            }
+            IsPending = false;
+        }, CurrentScheduler());
     }
     void Skip(string status) { audio.Skip(); Status = status; audio.Report(status); }
     /// <summary>The renderer's context in Blazor (continuations stay on the browser main thread); the default scheduler elsewhere.</summary>

@@ -1,5 +1,6 @@
 using System.IO;
 using CharacterRuntime.Acs;
+using CharacterRuntime.Core;
 
 namespace CharacterRuntime.Wpf;
 
@@ -15,7 +16,7 @@ namespace CharacterRuntime.Wpf;
 /// </remarks>
 public sealed class TemporaryAudioFiles : IDisposable
 {
-    readonly Dictionary<WaveAudio, string> files = new(ReferenceEqualityComparer.Instance);
+    readonly Dictionary<object, string> files = new(ReferenceEqualityComparer.Instance);
     readonly string root;
     string? folder;
     bool disposed;
@@ -33,9 +34,19 @@ public sealed class TemporaryAudioFiles : IDisposable
     /// <summary>The path of <paramref name="clip"/>'s file (<see cref="WaveAudio.FileExtension"/>), writing it on first use (one file per clip instance).</summary>
     public string PathOf(WaveAudio clip)
     {
-        ObjectDisposedException.ThrowIf(disposed, this);
         ArgumentNullException.ThrowIfNull(clip);
-        if (files.TryGetValue(clip, out string? existing)) return existing;
+        return PathOf(clip, clip.FileExtension, () => clip.ToArray());
+    }
+    /// <summary>The path of encoded speech audio's file (<c>.mp3</c>, R3: Runtime.md §16.5), writing it on first use.</summary>
+    public string PathOf(EncodedAudio audio)
+    {
+        ArgumentNullException.ThrowIfNull(audio);
+        return PathOf(audio, ".mp3", () => audio.Data.ToArray());
+    }
+    string PathOf(object key, string extension, Func<byte[]> bytes)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (files.TryGetValue(key, out string? existing)) return existing;
         if (folder == null)
         {
             string candidate = Path.Combine(root, $"{Environment.ProcessId}-{Guid.NewGuid():N}");
@@ -46,9 +57,9 @@ public sealed class TemporaryAudioFiles : IDisposable
             RefuseLinks(candidate);
             folder = candidate;
         }
-        string path = Path.Combine(folder, Guid.NewGuid().ToString("N") + clip.FileExtension);
-        using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)) stream.Write(clip.ToArray());
-        files.Add(clip, path);
+        string path = Path.Combine(folder, Guid.NewGuid().ToString("N") + extension);
+        using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)) stream.Write(bytes());
+        files.Add(key, path);
         return path;
     }
 

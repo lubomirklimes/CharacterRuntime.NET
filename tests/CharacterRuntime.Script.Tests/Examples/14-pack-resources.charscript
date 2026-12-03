@@ -1,0 +1,37 @@
+Version 1.0
+' Example 14 - Using CharacterPack resources.
+' Used by CharacterPack example 05 (scripts/en|cs|de/welcome.charscript). The pack selects the language
+' variant of every resource; the script refers only to ids.
+
+Dim Owl As Character
+Dim Fox As Character
+Dim Bear As Character
+
+Public Sub Main()
+    Dim welcome As Resource
+    Dim greetingText As String
+
+    Set Owl = LoadCharacter("owl")
+    Set Fox = LoadCharacter("fox")
+    Set Bear = LoadCharacter("bear")
+    Set welcome = LoadResource("welcome-audio")       ' audio/mpeg recorded speech with a declared duration
+    greetingText = LoadResString("welcome-text")      ' text/plain, the words of the recording
+
+    PlaceAndShow Owl, 80
+    PlaceAndShow Fox, 300
+    PlaceAndShow Bear, 520
+
+    Owl.Speak greetingText, Audio:=welcome
+    Parallel
+    Branch
+        Fox.Play "Wave"
+    Branch
+        Bear.Play "Wave"
+    End Parallel
+End Sub
+
+Sub PlaceAndShow(Who As Character, X As Double)
+    Who.Left = X
+    Who.Top = 240
+    Who.Show
+End Sub

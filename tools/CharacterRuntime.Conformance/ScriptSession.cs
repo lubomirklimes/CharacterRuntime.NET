@@ -115,6 +115,14 @@ public sealed class ScriptSession
                 while (clock.NowMs < end && slots.Any(s => !s.Unloaded && (s.Agent.ActiveRequest != null || s.Agent.QueuedRequests.Count > 0))) { clock.Advance(size); Tick(host); }
                 return;
             }
+            case "nextDue":
+            {
+                // R2 (Runtime.md §4.7): the host's earliest due time, or one agent's.
+                double? due = step.ContainsKey("agent") ? (Of(step).Unloaded ? null : Of(step).Agent.NextDueTime()) : host.NextDueTime();
+                calls.Add(Obj(("step", index), ("op", op), ("result", due is double d ? Milli(d) : null)));
+                return;
+            }
+            case "runDue": RunDue(host, index, In.Int(step, "ms")); return;
         }
         var slot = Of(step); var agent = slot.Agent;
         try
@@ -131,6 +139,12 @@ public sealed class ScriptSession
                 case "speak": Speak(slot, step); break;
                 case "speechReady": (slot.Speech ?? throw new ConformanceException("fixture", "The agent has no speech provider.")).CompleteDeferred(); break;
                 case "wait": Track(slot, agent.Wait(RequestOf(step, "target", slot))); break;
+                case "timedWait":
+                {
+                    long ms = In.Int(step, "ms");
+                    Track(slot, agent.Wait(ms is < int.MinValue or > int.MaxValue ? -1 : (int)ms, In.Flag(step, "interrupt")));
+                    break;
+                }
                 case "cancel": calls.Add(Obj(("step", index), ("op", op), ("result", RequestOf(step, "request", slot).Cancel()))); break;
                 case "stopAll": calls.Add(Obj(("step", index), ("op", op), ("result", agent.StopAll(Kinds(step))))); break;
                 case "reset": agent.Reset(); break;
@@ -161,11 +175,49 @@ public sealed class ScriptSession
         return kinds;
     }
     void Track(Slot slot, AgentRequest request) => slot.Requests[request.Id] = request;
+    /// <summary>The <c>runDue</c> step (R2): advances the host only at the times <see cref="AgentHost.NextDueTime"/> names until
+    /// <paramref name="ms"/> passed, then at the end. A due time equal to the processed time (asynchronously due work) is advanced at once;
+    /// naming the same time again after that is a runner error (the query would never progress).</summary>
+    void RunDue(AgentHost host, int index, long ms)
+    {
+        if (ms < 0) throw new ConformanceException("fixture", "A runDue step is at least 0 ms.");
+        double end = clock.NowMs + ms; var times = new List<object?>(); bool again = false;
+        while (true)
+        {
+            double now = clock.NowMs;
+            double? due = host.NextDueTime();
+            if (due < now) throw new ConformanceException("runtime", "NextDueTime is before the processed time.");
+            double target = Math.Min(due ?? double.PositiveInfinity, end);
+            if (target <= now)
+            {
+                if (due != now) break;                                      // at the end
+                if (again) throw new ConformanceException("runtime", "NextDueTime names the processed time again after advancing to it.");
+                again = true;
+            }
+            else again = false;
+            clock.Set(target); times.Add(Milli(target)); Tick(host);
+            if (target >= end && host.NextDueTime() != target) break;
+        }
+        calls.Add(Obj(("step", index), ("op", "runDue"), ("result", times)));
+    }
     void Speak(Slot slot, IReadOnlyDictionary<string, object?> step)
     {
         string text = In.Text(step, "text");
         var speak = new SpeakOptions(In.FlagOrNull(step, "balloon"), In.Flag(step, "interrupt"));
         var spec = In.Map(step, "speech");
+        if (In.Map(step, "encoded") is { } encoded)
+        {
+            // R3 (Runtime.md §16.5): encoded audio with a declared duration; "sink" scripts what the platform output does with it.
+            byte[] data = FixtureInputs.Base64(In.Text(encoded, "data"));
+            long declared = In.Int(encoded, "durationMs");
+            var audio = new EncodedAudio(data, In.Text(encoded, "type"), declared is < int.MinValue or > int.MaxValue ? -1 : (int)declared);
+            string behavior = In.TextOrNull(encoded, "sink") ?? "plays";
+            if (behavior is not ("plays" or "unsupported" or "decoder-error" or "playback-error"))
+                throw new ConformanceException("fixture", "Unknown encoded sink behavior: " + behavior);
+            outputs[audio] = (behavior, In.Int(encoded, "decodedMs", audio.DurationMs));
+            Track(slot, slot.Agent.Speak(text, audio, speak));
+            return;
+        }
         if (In.Flag(step, "recorded"))
         {
             if (spec == null) throw new ConformanceException("fixture", "Recorded speech needs a 'speech' object.");
@@ -212,6 +264,11 @@ public sealed class ScriptSession
         try { return agent.ComposeFrame() is { } bitmap ? Sha256(bitmap.Pixels) : "none"; }
         catch (Exception ex) when (ConformanceRunner.ErrorCode(ex) is { } code) { return "error:" + code; }
     }
+    /// <summary>What the scripted platform output does with each encoded audio a <c>speak</c> step sent (R3).</summary>
+    readonly Dictionary<EncodedAudio, (string Behavior, long DecodedMs)> outputs = new(ReferenceEqualityComparer.Instance);
+    internal (string Behavior, long DecodedMs) OutputOf(EncodedAudio audio) => outputs.GetValueOrDefault(audio, ("plays", audio.DurationMs));
+    internal void Encoded(string agent, EncodedAudio sent, double offsetMs) => audio.Add(Obj(("t", Milli(clock.NowMs)), ("agent", agent), ("channel", "speech"),
+        ("op", "play"), ("encoded", Sha256(sent.Data.Span)), ("type", sent.MediaType), ("duration", Milli(sent.DurationMs)), ("offset", Milli(offsetMs))));
     internal void Audio(string agent, string channel, string op, WaveAudio? clip, double offsetMs)
         => audio.Add(clip == null ? Obj(("t", Milli(clock.NowMs)), ("agent", agent), ("channel", channel), ("op", op))
             : Obj(("t", Milli(clock.NowMs)), ("agent", agent), ("channel", channel), ("op", op), ("pcm16", Pcm.Hash(clip)),
@@ -238,9 +295,23 @@ public sealed class ScriptSession
 
     /// <summary>An output that plays nothing and records what the runtime sends to it: every clip started (with its offset) and every
     /// stop that cuts a clip still sounding (stops of a silent voice are the sink protocol, not behavior, and are not recorded).</summary>
-    sealed class RecordingSink(ScriptSession session, string agent, string channel) : IAudioSink
+    sealed class RecordingSink(ScriptSession session, string agent, string channel) : IEncodedAudioSink
     {
         double soundingUntil = -1;
+        /// <summary>Encoded speech (R3): recorded as sent; the scripted behavior then plays it for its decoded length or reports a
+        /// problem synchronously (an output that does not sound records no stop).</summary>
+        public void PlayEncoded(EncodedAudio audio, double offsetMs, Action<string> problem)
+        {
+            session.Encoded(agent, audio, offsetMs);
+            var (behavior, decodedMs) = session.OutputOf(audio);
+            switch (behavior)
+            {
+                case "plays": soundingUntil = session.NowMs + decodedMs - offsetMs; break;
+                case "unsupported": soundingUntil = -1; problem("the output cannot play " + audio.MediaType); break;
+                case "decoder-error": soundingUntil = -1; problem("the decoder rejected the audio"); break;
+                default: soundingUntil = -1; problem("the output failed"); break;
+            }
+        }
         public void Play(WaveAudio clip, double offsetMs)
         {
             session.Audio(agent, channel, "play", clip, offsetMs);

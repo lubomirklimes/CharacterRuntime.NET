@@ -1,0 +1,33 @@
+Version 1.0
+Option Explicit
+' Example 2 - Variables, conversion and string formatting.
+
+Const Visitor As String = "Ada"
+Dim Owl As Character
+
+Public Sub Main(Optional ByVal Score As Long = 7, Optional ByVal Total As Long = 10)
+    Dim percent As Double
+    Dim message As String
+
+    Set Owl = LoadCharacter("owl")
+    Owl.Show
+
+    percent = Score / Total * 100              ' Double: 70
+    message = "Well done, " & UCase$(Visitor) & "!"
+    Owl.Speak message
+
+    ' & converts numbers with CStr; Str$ keeps the sign position (" 7").
+    Owl.Speak "You solved " & Score & " of " & Total & " tasks (" & Round(percent, 1) & " %)."
+    Owl.Speak "Score with Str$: [" & Str$(Score) & "]"
+
+    ' Assigning a Double to a Long rounds half to even (VB6): 2.5 -> 2, 3.5 -> 4.
+    Dim stars As Long
+    stars = percent / 28                        ' 2.5 -> 2
+    Owl.Speak "You earned " & stars & " stars."
+
+    ' Strings count Unicode scalar values.
+    Dim greeting As String
+    greeting = "Ahoj, " & Chr$(&H1F600)
+    Owl.Speak greeting & " (" & Len(greeting) & " characters)"
+    Owl.Speak "Your name starts with " & Left$(Visitor, 1) & " and has " & Len(Visitor) & " letters."
+End Sub

@@ -1,0 +1,48 @@
+Version 1.0
+' Example 12 - Scoped cancellation, timeouts and error handling.
+
+Dim Owl As Character
+Dim WithEvents Editor As CodeEditor
+Event Stopped(ByVal Number As Long, ByVal Description As String)
+
+Public Sub Main()
+    On Error GoTo Failed
+    Set Owl = LoadCharacter("owl")
+    Set Editor = HostObject("editor")
+    Owl.Show
+
+    ' Talk until the user starts typing; typing cancels the rest of the explanation.
+    Parallel Any
+    Branch
+        Owl.Speak "A loop repeats statements."
+        Owl.Speak "For...Next counts, Do...Loop repeats while a condition holds."
+        Owl.Speak "Try to write one yourself."
+    Branch
+        Wait For Editor.TextChanged
+    End Parallel
+
+    ' Wait for a run, but at most 30 seconds.
+    Dim finished As Boolean
+    Dim success As Boolean
+    Parallel Any
+    Branch
+        Wait For Editor.RunFinished(success)
+        finished = True
+    Branch
+        Sleep 30000
+    End Parallel
+    If Not finished Then Owl.Speak "Take your time. Run it whenever you like."
+
+    ' A non-critical step: an older character may lack the animation.
+    On Error Resume Next
+    Owl.Play "Applause"
+    If Err.Number <> 0 Then Owl.Play "Congratulate"
+    On Error GoTo Failed
+
+    Owl.Speak "See you next time."
+    Exit Sub
+
+Failed:
+    ' Request failures, host failures and run-time errors arrive here; cancellation does not.
+    RaiseEvent Stopped(Err.Number, Err.Description)
+End Sub

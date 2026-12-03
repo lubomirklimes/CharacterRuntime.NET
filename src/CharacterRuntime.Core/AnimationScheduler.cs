@@ -94,6 +94,11 @@ public interface IRequestActivity
     void Shift(double delta) { }
     /// <summary>A note for the completed request's detail (for example why a Show had no Showing animation); null = none.</summary>
     string? Note => null;
+    /// <summary>The logical time of the activity's next scheduled work once it began (an event it emits, or the time it finishes), or
+    /// null when that time is not known yet (it waits for something outside this agent: another agent's request, a speech provider).
+    /// A time not later than the time already processed means the work became due asynchronously and is processed by the next update.
+    /// Read-only: it changes nothing (<see cref="CharacterAgent.NextDueTime"/>, Runtime.md §4.7).</summary>
+    double? NextDue() => null;
 }
 
 /// <summary>A request as submitted to <see cref="AnimationScheduler.Submit"/>.</summary>
@@ -130,6 +135,9 @@ public interface IIdleSource
     (double Due, RequestPlan Plan)? Next(double idleSince, double now);
     /// <summary>A request that is not idle was submitted at <paramref name="time"/> (user activity resets idle progression).</summary>
     void Activity(double time);
+    /// <summary>The time at which <see cref="Next"/> would return an idle request (the same rule, without creating one), or null when
+    /// idle is not eligible now. Read-only (<see cref="AnimationScheduler.NextDue"/>).</summary>
+    double? Due(double idleSince) => null;
 }
 
 /// <summary>Streaming, bounded request policy informed by Double Agent ShowGesture.
@@ -647,4 +655,34 @@ public sealed class AnimationScheduler
     internal int PendingEventCount => events.Count;
     /// <summary>Drain after every operation. Each operation has bounded event output.</summary>
     public IReadOnlyList<AnimationEvent> DrainEvents() { var result = events.ToArray(); events.Clear(); return result; }
+
+    /// <summary>The earliest logical time at which <see cref="Update"/> has work that it has not processed yet, or null (paused, or nothing
+    /// scheduled): the end of the frame being shown (the next transition of the request's animation, also on exit paths and returns), the
+    /// end of the sound-effect clips a finished animation waits for, the activity's next work while the request holds no animation, while a
+    /// held animation waits for its activity, or after an animation that waits for its activity, and the due time of the next idle request.
+    /// A value not later than <see cref="ClockMs"/> is work that became due asynchronously (a provider or another agent finished after this
+    /// scheduler processed that time). Read-only: nothing changes (Runtime.md §4.7).</summary>
+    public double? NextDue()
+    {
+        if (IsPaused) return null;
+        double? due = null;
+        void Min(double? t) { if (t is double v && (due == null || v < due)) due = v; }
+        if (active != 0)
+        {
+            var activity = activePlan?.Activity;
+            bool animationOver = !holding && !returning && animation >= 0 && frame >= animations[animation].Frames.Count;
+            bool waitsForActivity = activity != null && activityBegun && !activityDone;
+            // A deadline at or before the processed time is pending work (a request started by a call that did not run the pump: a
+            // cancellation or stop), unless the pump stopped there because the activity has not finished yet.
+            if (deadline > clock || (!holding && !(animationOver && waitsForActivity))) Min(deadline);
+            if (waitsForActivity)
+            {
+                bool heldAndWaiting = !holding && !returning && !released && activePlan!.HoldUntilActivityDone && animation >= 0 && frame < animations[animation].Frames.Count;
+                if (holding || animationOver || heldAndWaiting) Min(activity!.NextDue());
+            }
+        }
+        else if (queue.Count > 0) Min(clock);   // a queued request starts at the processed time
+        else if (Idle?.Due(idleSince) is double idle) Min(Math.Max(idle, Math.Max(idleSince, lastEmitted)));
+        return due;
+    }
 }

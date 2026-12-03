@@ -1,11 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Cross-language conformance: the canonical trace format and the C# fixture runner over the PUBLIC runtime API. Portable
-       (desktop, Linux, browser WebAssembly); depends only on the runtime libraries, never on an editor library.
+  <!-- Cross-language conformance: the canonical trace format and the C# fixture runner over the PUBLIC runtime API (runtime suite)
+       and the CharacterScript and CharacterPack modules (script and pack suites, Conformance.md §12-§14). Portable (desktop, Linux,
+       browser WebAssembly); depends only on the runtime libraries and the optional modules, never on an editor library.
        Specification: conformance/specifications/Conformance.md. Fixtures: conformance/. -->
   <PropertyGroup><IsAotCompatible>true</IsAotCompatible><IsTrimmable>true</IsTrimmable></PropertyGroup>
   <ItemGroup><SupportedPlatform Include="browser" /></ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/CharacterRuntime.Acs/CharacterRuntime.Acs.csproj"/>
     <ProjectReference Include="../../src/CharacterRuntime.Core/CharacterRuntime.Core.csproj"/>
+    <ProjectReference Include="../../src/CharacterRuntime.Script/CharacterRuntime.Script.csproj"/>
+    <ProjectReference Include="../../src/CharacterRuntime.Pack/CharacterRuntime.Pack.csproj"/>
+    <ProjectReference Include="../../src/CharacterRuntime.ScriptPack/CharacterRuntime.ScriptPack.csproj"/>
   </ItemGroup>
 </Project>

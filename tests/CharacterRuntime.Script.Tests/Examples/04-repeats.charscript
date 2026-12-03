@@ -1,0 +1,44 @@
+Version 1.0
+' Example 4 - Repeating with For...Next, Do...Loop and While...Wend.
+
+Dim Owl As Character
+
+Public Sub Main()
+    Dim i As Long
+    Dim x As Double
+
+    Set Owl = LoadCharacter("owl")
+    Owl.Show
+
+    For i = 1 To 3
+        Owl.Play "Blink"
+    Next i
+
+    ' Walk across the screen in steps of 80 units.
+    For x = 100 To 420 Step 80
+        Owl.MoveTo x, 200
+    Next x
+
+    ' Count down.
+    i = 3
+    Do While i > 0
+        Owl.Speak CStr(i)
+        i = i - 1
+    Loop
+
+    ' Wait until a random number is high enough (at most 10 attempts).
+    Dim roll As Long
+    Dim attempts As Long
+    Randomize 2024
+    Do
+        roll = Int(Rnd * 6) + 1
+        attempts = attempts + 1
+        If roll = 6 Then Exit Do
+    Loop Until attempts = 10
+    Owl.Speak "I rolled " & roll & " after " & attempts & " attempts."
+
+    While Owl.Left > 100
+        Owl.Left = Owl.Left - 40
+        Owl.Wait 50
+    Wend
+End Sub

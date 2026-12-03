@@ -1,0 +1,28 @@
+Version 1.0
+' Example 7 - A dialogue between two characters. Each line starts when the previous one has finished.
+' Used by CharacterPack example 03 (scripts/sorting-dialogue.charscript).
+
+Dim Ada As Character
+Dim Bit As Character
+
+Public Sub Main()
+    Set Ada = LoadCharacter("ada")
+    Set Bit = LoadCharacter("bit")
+    Ada.Left = 80: Ada.Top = 220
+    Bit.Left = 420: Bit.Top = 220
+    Ada.Show
+    Bit.Show
+
+    Say Ada, "Bit, how would you sort five cards?"
+    Bit.GestureAt Ada.Left, Ada.Top
+    Say Bit, "I would take the smallest card and put it first."
+    Say Ada, "And then?"
+    Say Bit, "Then I repeat it with the cards that are left."
+    Ada.Play "Congratulate"
+    Say Ada, "That is called selection sort."
+End Sub
+
+Sub Say(Who As Character, Line As String)
+    Who.Play "Explain"
+    Who.Speak Line
+End Sub

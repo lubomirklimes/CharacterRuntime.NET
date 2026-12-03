@@ -1,0 +1,33 @@
+Version 1.0
+' Example 15 - Byte, Integer, Single and Double values, conversions and overflow (CharacterScript.md §6).
+
+Dim Owl As Character
+
+Public Sub Main()
+    Dim lives As Byte
+    Dim score As Integer
+    Dim ratio As Single
+    Dim exact As Double
+    Dim total As Long
+
+    Set Owl = LoadCharacter("owl")
+    Owl.Show
+
+    lives = 3
+    score = 250 * 4                 ' Integer * Integer is Integer: 1000
+    ratio = score / 3               ' two integers divide in Double; the result is stored as the nearest Single
+    exact = score / 3
+    Owl.Speak "As a Single: " & ratio & ". As a Double: " & exact & "."
+    ' Single shows 7 significant digits (333.3333), Double 15 (333.333333333333).
+
+    total = CLng(score) * 100       ' widen first: Integer * Integer would overflow at 100000
+    Owl.Speak "The total is " & total & "."
+
+    On Error Resume Next
+    score = score * 100             ' Integer overflow: error 6, and score keeps 1000
+    If Err.Number = 6 Then Owl.Speak "That number does not fit in an Integer."
+    On Error GoTo 0
+
+    lives = lives - 1               ' Byte - Integer is Integer (2), stored back into the Byte
+    Owl.Speak "Lives left: " & lives & ". CInt rounds halves to even: " & CInt(2.5) & " and " & CInt(3.5) & "."
+End Sub

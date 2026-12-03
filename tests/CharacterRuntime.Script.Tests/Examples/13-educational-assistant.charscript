@@ -1,0 +1,61 @@
+Version 1.0
+' Example 13 - An educational assistant in a programming application.
+' Used by CharacterPack example 04 (scripts/lesson.charscript). The host binds its editor as "editor"
+' (interface CodeEditor) and calls the entry points Lesson and Repeat.
+
+Dim Tutor As Character
+Dim WithEvents Editor As CodeEditor
+Dim CurrentStep As Long
+Event StepCompleted(ByVal StepNumber As Long)
+
+Public Sub Lesson()
+    Set Tutor = LoadCharacter("tutor")
+    Set Editor = HostObject("editor")
+    Tutor.Left = 520: Tutor.Top = 40
+    Tutor.Show
+    Tutor.Speak "Today we write our first loop.", Audio:=LoadResource("intro-audio")
+    CurrentStep = 1
+    Explain CurrentStep
+End Sub
+
+Public Sub Repeat()
+    If CurrentStep > 0 Then Explain CurrentStep
+End Sub
+
+Sub Explain(ByVal StepNumber As Long)
+    Select Case StepNumber
+        Case 1
+            Editor.HighlightLine 1
+            Tutor.GestureAt 0, 40
+            Tutor.Speak "Type: For i = 1 To 3", Audio:=LoadResource("step1-audio")
+        Case 2
+            Editor.HighlightLine 2
+            Tutor.Speak "Inside the loop, write what should repeat.", Audio:=LoadResource("step2-audio")
+        Case 3
+            Editor.HighlightLine 3
+            Tutor.Speak "Close the loop with Next i, then run the program.", Audio:=LoadResource("step3-audio")
+    End Select
+End Sub
+
+Private Sub Editor_RunFinished(ByVal Success As Boolean)
+    If CurrentStep = 0 Then Exit Sub
+    If Success Then
+        Tutor.Play "Congratulate"
+        RaiseEvent StepCompleted(CurrentStep)
+        If CurrentStep < 3 Then
+            CurrentStep = CurrentStep + 1
+            Explain CurrentStep
+        Else
+            Tutor.Speak "You wrote your first loop. Well done!"
+            CurrentStep = 0
+        End If
+    Else
+        Tutor.Play "Think"
+        Tutor.Speak "Something is not right yet. Look at the highlighted line."
+    End If
+End Sub
+
+Private Sub Editor_LineChanged(ByVal Line As Long)
+    If Tutor Is Nothing Then Exit Sub
+    Tutor.GestureAt 0, Line * 18          ' point at the line being edited
+End Sub

@@ -8,7 +8,7 @@ using Map = System.Collections.Generic.SortedDictionary<string, object?>;
 namespace CharacterRuntime.Conformance.Fixtures;
 
 /// <summary>
-/// The definitions of the portable conformance fixtures C1–C14 (conformance/specifications/Conformance.md §10). A definition is an input; the expected
+/// The definitions of the portable conformance fixtures C1–C17 (conformance/specifications/Conformance.md §10). A definition is an input; the expected
 /// result is what the reference runtime produces for it (<see cref="ConformanceRunner.Execute"/>), reviewed against the specification
 /// and pinned by the fixture's hash. Regenerating must reproduce the committed files byte for byte (ConformanceSuiteTests).
 /// </summary>
@@ -30,7 +30,7 @@ public static partial class FixtureSuite
             System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
             list.Clear();
             characters = FixtureCharacters.All();
-            Parse(); Malformed(); Lz(); Images(); Composition(); Mouths(); Audio(); Branching(); Requests(); ExitsAndReturns(); States(); Speech(); Timing(); Limits();
+            Parse(); Malformed(); Lz(); Images(); Composition(); Mouths(); Audio(); Branching(); Requests(); ExitsAndReturns(); States(); Speech(); Timing(); Limits(); Extensions();
             foreach (var d in list) Stamp(d.Input);
             var duplicate = list.GroupBy(d => d.Id).FirstOrDefault(g => g.Count() > 1);
             if (duplicate != null) throw new InvalidOperationException("Duplicate fixture id " + duplicate.Key);
@@ -57,7 +57,8 @@ public static partial class FixtureSuite
             files[path] = fixture.ToJson(); manifest.Add((d.Id, path, fixture.ExpectedSha256));
         }
         files[ConformanceManifest.FileName] = new ConformanceManifest(manifest,
-            inputs.OrderBy(i => i.Key, StringComparer.Ordinal).Select(i => (i.Key, FixtureInputs.PathOf(i.Key), Sha256(i.Value), (long)i.Value.Length)).ToArray()).ToJson();
+            inputs.OrderBy(i => i.Key, StringComparer.Ordinal).Select(i => (i.Key, FixtureInputs.PathOf(i.Key), Sha256(i.Value), (long)i.Value.Length)).ToArray())
+            { Baselines = [Runtime10] }.ToJson();
         return files;
     }
 

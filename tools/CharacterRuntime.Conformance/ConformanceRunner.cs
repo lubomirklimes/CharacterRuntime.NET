@@ -18,34 +18,65 @@ public static class ConformanceRunner
 
     /// <summary>Runs one fixture and compares its canonical result with the expected one.</summary>
     /// <param name="readFile">Reads a file of the fixture set by its path relative to the set's root (for example <c>inputs/basic.b64</c>).</param>
-    public static FixtureResult Run(ConformanceFixture fixture, Func<string, byte[]> readFile)
+    public static FixtureResult Run(ConformanceFixture fixture, Func<string, byte[]> readFile) => Run(fixture, readFile, null);
+
+    /// <summary>Runs one fixture; named inputs are read from the files <paramref name="manifest"/> lists (Conformance.md §12.1), or from
+    /// <c>inputs/&lt;name&gt;.b64</c> without a manifest.</summary>
+    public static FixtureResult Run(ConformanceFixture fixture, Func<string, byte[]> readFile, ConformanceManifest? manifest)
     {
         ArgumentNullException.ThrowIfNull(fixture); ArgumentNullException.ThrowIfNull(readFile);
         object? actual;
-        try { actual = Execute(fixture.Kind, fixture.Input, name => FixtureInputs.Read(readFile, name)); }
-        catch (ConformanceException ex) { actual = Obj(("runnerError", ex.Code)); }
+        string? granularity = null;
+        Func<string, byte[]> named = manifest == null ? name => FixtureInputs.Read(readFile, name)
+            : name => FixtureInputs.Base64(System.Text.Encoding.ASCII.GetString(readFile(manifest.InputFile(name))));
+        if (fixture.Suite == ConformanceSuite.Runtime)
+        {
+            try { actual = Execute(fixture.Kind, fixture.Input, named); }
+            catch (ConformanceException ex) { actual = Obj(("runnerError", ex.Code)); }
+        }
+        else
+        {
+            // A script-run fixture that fails the four-granularity rule fails with "<variant>:<path>" (Conformance.md §12.4, §13.6).
+            try { actual = ExecuteGuarded(fixture.Kind, fixture.Input, named); }
+            catch (GranularityException ex) { actual = ex.Result; granularity = ex.Difference; }
+        }
         string hash = Hash(actual);
-        string? difference = FirstDifference(fixture.Expected, actual);
+        string? difference = granularity ?? FirstDifference(fixture.Expected, actual);
         // The stored hash must be the hash of the stored expected value: a fixture edited by hand without its hash is reported.
         if (difference == null && Hash(fixture.Expected) != fixture.ExpectedSha256) difference = "$: expectedSha256 does not match the expected value of the fixture file";
         return new(fixture.Id, fixture.Group, difference == null, fixture.ExpectedSha256, hash, actual, difference);
     }
 
-    /// <summary>Runs every fixture of a set (its <c>manifest.json</c>), optionally only those whose id passes <paramref name="filter"/>.</summary>
-    public static SuiteResult RunSuite(Func<string, byte[]> readFile, Func<string, bool>? filter = null)
+    /// <summary>Runs every fixture of a suite (its manifest: <c>manifest.json</c>, <c>script/manifest.json</c> or
+    /// <c>pack/manifest.json</c>; default the runtime suite), optionally only those whose id passes <paramref name="filter"/>.
+    /// <paramref name="readFile"/> reads a file by its path relative to the repository root.</summary>
+    public static SuiteResult RunSuite(Func<string, byte[]> readFile, Func<string, bool>? filter = null, ConformanceSuite? suite = null)
     {
-        var manifest = ConformanceManifest.Parse(readFile(ConformanceManifest.FileName));
+        suite ??= ConformanceSuite.Runtime;
+        var manifest = ConformanceManifest.Parse(readFile(suite.ManifestPath), suite);
         var results = new List<FixtureResult>();
         foreach (var (id, file, sha) in manifest.Fixtures)
         {
             if (filter != null && !filter(id)) continue;
             var fixture = ConformanceFixture.Parse(readFile(file));
-            var result = Run(fixture, readFile);
+            if (fixture.Suite != suite) throw new ConformanceException("fixture-format", $"{file} is not a fixture of the {suite.Name} suite.");
+            var result = suite == ConformanceSuite.Runtime ? Run(fixture, readFile) : Run(fixture, readFile, manifest);
             if (result.Pass && fixture.ExpectedSha256 != sha)
                 result = result with { Pass = false, Difference = "$: the manifest lists another expected hash for this fixture" };
             results.Add(result);
         }
-        return new(results, ImplementationName, PlatformDescription);
+        return new(results, ImplementationName, PlatformDescription) { Baselines = manifest.Baselines, Suite = suite };
+    }
+
+    /// <summary>Executes a fixture input of the script or pack suites and never throws: a runner error is <c>{"runnerError": code}</c>
+    /// (Conformance.md §7) and an unexpected exception of the implementation is reported as
+    /// <c>{"runnerError": "exception", "exception": "&lt;type&gt;: &lt;message&gt;"}</c> — a defect that never matches an expectation.
+    /// This is the delegate the fixture generator uses to cross-check its independent expectations.</summary>
+    public static object? ExecuteGuarded(string kind, IReadOnlyDictionary<string, object?> input, Func<string, byte[]> named)
+    {
+        try { return Execute(kind, input, named); }
+        catch (ConformanceException ex) { return Obj(("runnerError", ex.Code)); }
+        catch (Exception ex) when (ex is not (OutOfMemoryException or GranularityException)) { return Obj(("runnerError", "exception"), ("exception", ex.GetType().Name + ": " + ex.Message)); }
     }
 
     /// <summary>Executes one fixture input and returns its canonical result. Expected failures are results (<c>{"error": code}</c>),
@@ -54,6 +85,10 @@ public static class ConformanceRunner
     /// <param name="character">Returns the bytes of a named input (a character file).</param>
     public static object? Execute(string kind, IReadOnlyDictionary<string, object?> input, Func<string, byte[]> character)
     {
+        // The script and pack kinds map their implementations' own outcomes (diagnostics, refusals, pack error codes) themselves; an
+        // exception that escapes them is a defect and is never folded into an expected error code.
+        if (ScriptKinds.Handles(kind)) return ScriptKinds.Execute(kind, input, character);
+        if (PackKinds.Handles(kind)) return PackKinds.Execute(kind, input, character);
         try
         {
             return kind switch

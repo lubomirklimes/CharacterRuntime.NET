@@ -1,0 +1,29 @@
+Version 1.0
+' Example 9 - Calling members of a host object.
+' The host registers the interface CodeEditor (CharacterScript.md section 10.2) and binds an object as "editor".
+
+Dim Guide As Character
+Dim Editor As CodeEditor
+
+Public Sub Main()
+    Set Guide = HostCharacter("guide")       ' owned by the host application
+    Set Editor = HostObject("editor")
+
+    Dim lines As Long
+    lines = Editor.LineCount()
+    Guide.Speak "Your program has " & lines & " lines."
+
+    If lines > 0 Then
+        Editor.HighlightLine 1
+        Guide.GestureAt 0, 0
+        Guide.Speak "Everything starts at line 1."
+    End If
+
+    ' ShowHint is optional in the interface: an editor without it raises error 438.
+    On Error Resume Next
+    Editor.ShowHint "Press F5 to run the program.", Seconds:=8
+    If Err.Number = 438 Then Guide.Speak "Press F5 to run the program."
+    On Error GoTo 0
+
+    Editor.ReadOnly = False
+End Sub

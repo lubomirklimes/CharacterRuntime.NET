@@ -4,6 +4,9 @@
     <Project Path="src/CharacterRuntime.Core/CharacterRuntime.Core.csproj" />
     <Project Path="src/CharacterRuntime.Wpf/CharacterRuntime.Wpf.csproj" />
     <Project Path="src/CharacterRuntime.Blazor/CharacterRuntime.Blazor.csproj" />
+    <Project Path="src/CharacterRuntime.Script/CharacterRuntime.Script.csproj" />
+    <Project Path="src/CharacterRuntime.Pack/CharacterRuntime.Pack.csproj" />
+    <Project Path="src/CharacterRuntime.ScriptPack/CharacterRuntime.ScriptPack.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/CharacterPlayer.Wpf/CharacterPlayer.Wpf.csproj" />
@@ -13,6 +16,8 @@
     <Project Path="tests/CharacterRuntime.Tests/CharacterRuntime.Tests.csproj" />
     <Project Path="tests/CharacterRuntime.Blazor.Tests/CharacterRuntime.Blazor.Tests.csproj" />
     <Project Path="tests/CharacterRuntime.Conformance.Tests/CharacterRuntime.Conformance.Tests.csproj" />
+    <Project Path="tests/CharacterRuntime.Script.Tests/CharacterRuntime.Script.Tests.csproj" />
+    <Project Path="tests/CharacterRuntime.Pack.Tests/CharacterRuntime.Pack.Tests.csproj" />
     <Project Path="tests/CharacterPlayer.Wpf.Tests/CharacterPlayer.Wpf.Tests.csproj" />
   </Folder>
   <Folder Name="/tools/">

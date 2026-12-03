@@ -235,20 +235,29 @@ public sealed class CharacterAgent : IDisposable, IAsyncDisposable
         ArgumentNullException.ThrowIfNull(content); CheckText(content.Text);
         return SpeakCore(content.Text, content, speak ?? new(), BalloonKind.Speech);
     }
+    /// <summary>Speaks recorded speech from encoded audio with a declared duration (extension R3, Runtime.md §16.5): the speech is timed by
+    /// <see cref="EncodedAudio.DurationMs"/> only (balloon, completion, the held Speaking animation, idle), the mouth follows the spelling
+    /// approximation, and the encoded audio goes to the speech output (<see cref="IEncodedAudioSink"/>). A platform that cannot decode or play
+    /// it changes nothing logical: the speech is silent and one <c>speech-audio</c> runtime error is raised.</summary>
+    public AgentRequest Speak(string text, EncodedAudio audio, SpeakOptions? speak = null)
+    {
+        ArgumentNullException.ThrowIfNull(text); ArgumentNullException.ThrowIfNull(audio); CheckText(text);
+        return SpeakCore(text, null, speak ?? new(), BalloonKind.Speech, audio);
+    }
     /// <summary>Shows <paramref name="text"/> in a thought balloon (no audio, no lip-sync), paced by reading time.</summary>
     public AgentRequest Think(string text, bool interrupt = false)
     {
         ArgumentNullException.ThrowIfNull(text); CheckText(text);
         return SpeakCore(text, null, new(Interrupt: interrupt), BalloonKind.Thought);
     }
-    AgentRequest SpeakCore(string text, SpeechContent? content, SpeakOptions speak, BalloonKind kind)
+    AgentRequest SpeakCore(string text, SpeechContent? content, SpeakOptions speak, BalloonKind kind, EncodedAudio? encoded = null)
     {
         RequestKind requestKind = kind == BalloonKind.Thought ? RequestKind.Think : RequestKind.Speak;
         string name = (kind == BalloonKind.Thought ? "Think: " : "Speak: ") + (text.Length > 40 ? text[..40] + "…" : text);
         return Submit(requestKind, name, h =>
         {
-            var activity = new SpeakActivity(this, h, text, kind, content, speak.Balloon ?? balloonEnabled, options.Balloon);
-            if (kind == BalloonKind.Speech && content == null) activity.StartSynthesis(UsesSpeech() ? provider : null, Decide().Voice, options.SpeechOptions.RatePercent);
+            var activity = new SpeakActivity(this, h, text, kind, content, speak.Balloon ?? balloonEnabled, options.Balloon, encoded);
+            if (kind == BalloonKind.Speech && content == null && encoded == null) activity.StartSynthesis(UsesSpeech() ? provider : null, Decide().Voice, options.SpeechOptions.RatePercent);
             return new RequestPlan
             {
                 Kind = requestKind, Name = name, Tag = h, Activity = activity, HoldUntilActivityDone = true,
@@ -289,6 +298,19 @@ public sealed class CharacterAgent : IDisposable, IAsyncDisposable
         return Submit(RequestKind.Wait, $"Wait #{request.Id} ({request.Agent.Name})", h => new RequestPlan
         { Kind = RequestKind.Wait, Name = $"Wait #{request.Id} ({request.Agent.Name})", Tag = h, Activity = activity }, false, request);
     }
+    /// <summary>The longest timed wait (<see cref="Wait(int, bool)"/>), in milliseconds.</summary>
+    public const int MaxWaitMs = 600_000;
+    /// <summary>A timed Wait request (extension R1, Runtime.md §4.6): occupies this agent's queue for <paramref name="milliseconds"/> from its
+    /// start, then completes (kind <see cref="RequestKind.Wait"/>, no animation). <c>Wait(0)</c> on an empty queue completes inside this call.
+    /// Like every request it can be cancelled, interrupted, stopped and paused; the agent does not idle while it waits.</summary>
+    /// <param name="milliseconds">0 … <see cref="MaxWaitMs"/>; another value is misuse (the call throws and submits nothing).</param>
+    /// <param name="interrupt">Cancel the running request and the queue first (Runtime.md §4.2).</param>
+    public AgentRequest Wait(int milliseconds, bool interrupt = false)
+    {
+        if (milliseconds is < 0 or > MaxWaitMs) throw new ArgumentOutOfRangeException(nameof(milliseconds), $"A timed wait lasts 0 to {MaxWaitMs} ms.");
+        string name = FormattableString.Invariant($"Wait {milliseconds} ms");
+        return Submit(RequestKind.Wait, name, h => new RequestPlan { Kind = RequestKind.Wait, Name = name, Tag = h, Activity = new TimedWaitActivity(milliseconds) }, interrupt);
+    }
 
     public Task<RequestResult> PlayAsync(string animation, CancellationToken cancellation = default) => Await(Play(animation), cancellation);
     public Task<RequestResult> PlayStateAsync(string state, CancellationToken cancellation = default) => Await(PlayState(state), cancellation);
@@ -296,11 +318,18 @@ public sealed class CharacterAgent : IDisposable, IAsyncDisposable
     public Task<RequestResult> HideAsync(bool fast = false, CancellationToken cancellation = default) => Await(Hide(fast), cancellation);
     public Task<RequestResult> MoveToAsync(double x, double y, double? speed = null, CancellationToken cancellation = default) => Await(MoveTo(x, y, speed), cancellation);
     public Task<RequestResult> GestureAtAsync(double x, double y, CancellationToken cancellation = default) => Await(GestureAt(x, y), cancellation);
+    // Source compatibility: SpeakAsync(text, null) keeps binding here, not to the encoded-audio overload (R3) added after it.
+    [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
     public Task<RequestResult> SpeakAsync(string text, SpeakOptions? speak = null, CancellationToken cancellation = default) => Await(Speak(text, speak), cancellation);
     /// <summary>Speaks pre-recorded audio and waits for the result (the asynchronous form of <see cref="Speak(SpeechContent, SpeakOptions?)"/>).</summary>
     public Task<RequestResult> SpeakAsync(SpeechContent content, SpeakOptions? speak = null, CancellationToken cancellation = default) => Await(Speak(content, speak), cancellation);
     public Task<RequestResult> ThinkAsync(string text, CancellationToken cancellation = default) => Await(Think(text), cancellation);
     public Task<RequestResult> WaitAsync(AgentRequest request, CancellationToken cancellation = default) => Await(Wait(request), cancellation);
+    /// <summary>The asynchronous form of <see cref="Wait(int, bool)"/>.</summary>
+    public Task<RequestResult> WaitAsync(int milliseconds, CancellationToken cancellation = default) => Await(Wait(milliseconds), cancellation);
+    /// <summary>The asynchronous form of <see cref="Speak(string, EncodedAudio, SpeakOptions?)"/>.</summary>
+    public Task<RequestResult> SpeakAsync(string text, EncodedAudio audio, SpeakOptions? speak = null, CancellationToken cancellation = default)
+        => Await(Speak(text, audio, speak), cancellation);
     static async Task<RequestResult> Await(AgentRequest request, CancellationToken cancellation)
     {
         using (cancellation.Register(static r => ((AgentRequest)r!).Cancel(), request))
@@ -411,6 +440,37 @@ public sealed class CharacterAgent : IDisposable, IAsyncDisposable
         return batch;
     }
     double Now() { double t = Clock.NowMs; return now = Math.Max(Math.Max(t, now), Scheduler.ClockMs); }
+
+    /// <summary>
+    /// The earliest logical time at which this agent has scheduled work that it has not processed, or null when it has none (extension R2,
+    /// Runtime.md §4.7). Work is: the end of the frame being shown (also on exit paths, returns and held animations), the end of the
+    /// sound-effect clips a finished animation waits for, a request's activity (a movement's end, a timed wait's end, a speech word, mouth
+    /// change or end, a speech that is ready to start after its synthesis finished), the due time of the next idle request and the balloon's
+    /// hide time; and, at the processed time, the events and sound cues a call recorded that only <see cref="Advance(double)"/> delivers
+    /// and starts. A paused agent has only the last; a disposed agent has none (a scheduler unpaused by an interrupting request is reported
+    /// as it runs).
+    /// </summary>
+    /// <remarks>The <b>processed time</b> of an agent is the latest time it has been advanced to or that a call on it has read from its
+    /// clock (a submission, cancellation or pause processes the scheduler up to the clock's time). Every value is at least that time; it
+    /// equals it only when work became due without logical time passing — a call recorded events (a submission, cancellation, pause), a
+    /// speech provider or another agent's request finished after this agent processed that time — and <see cref="Advance(double)"/> at that
+    /// time processes it. Otherwise the value is strictly later. It is
+    /// a read-only query: stepping a manual clock only to these times produces exactly the events of stepping it in 1 ms steps.</remarks>
+    public double? NextDueTime()
+    {
+        lock (gate)
+        {
+            if (disposed) return null;
+            if (pending.Count > 0 || Scheduler.PendingEventCount > 0) return now;   // undelivered events and unstarted sound cues
+            double? due = Scheduler.NextDue();
+            if (!paused)
+            {
+                if (Speech?.NextDue() is double speech && (due == null || speech < due)) due = speech;
+                if (balloon.HideAt is double hide && (due == null || hide < due)) due = hide;
+            }
+            return due is double d ? Math.Max(d, now) : null;
+        }
+    }
     internal double HostNow => now;
 
     // ---- presentation ----
@@ -520,9 +580,70 @@ public sealed class CharacterAgent : IDisposable, IAsyncDisposable
         }
         catch (Exception ex) when (ex is not OutOfMemoryException) { speechAudioStatus = "Speech audio failed: " + ex.Message; Raise(new RuntimeErrorEvent(start, "speech-audio", speechAudioStatus)); }
     }
-    internal void StopSpeechAudio()
+    /// <summary>Stops the speech voice. A failure is a <c>speech-audio</c> runtime error; for encoded speech (<paramref name="encoded"/>) at most
+    /// one per speech (R3).</summary>
+    internal void StopSpeechAudio(SpeakActivity? encoded = null)
     {
-        try { speechSink?.Stop(); } catch (Exception ex) when (ex is not OutOfMemoryException) { Raise(new RuntimeErrorEvent(now, "speech-audio", ex.Message)); }
+        try { speechSink?.Stop(); }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            if (encoded != null) ReportEncodedProblem(encoded, now, "stopping the speech audio failed: " + ex.Message);
+            else Raise(new RuntimeErrorEvent(now, "speech-audio", ex.Message));
+        }
+    }
+    /// <summary>Sends encoded speech audio to the speech output at the offset of the logical time (R3). <paramref name="time"/> is the
+    /// logical time of this start (the speech start, or the resume time). Nothing here changes logical behavior: a problem only makes the
+    /// speech silent and raises at most one <c>speech-audio</c> runtime error per speech.</summary>
+    internal void PlayEncodedSpeech(SpeakActivity speech, EncodedAudio audio, double start, double time)
+    {
+        if (speech.DurationMs <= 0) return;   // nothing to hear: a declared duration of 0 sends nothing and reports nothing
+        string? problem;
+        try
+        {
+            speechSink ??= (options.SpeechAudio ?? options.Audio)?.Invoke();
+            double offset = Math.Max(0, now - start);
+            if (speechSink == null) problem = "no speech audio output is configured (AgentOptions.SpeechAudio/Audio)";
+            else if (offset >= speech.DurationMs) problem = FormattableString.Invariant($"it would start {offset:0} ms late, after the end of the speech; skipped");
+            else if (speechSink is not IEncodedAudioSink output) problem = $"the speech output cannot play encoded {audio.MediaType} audio";
+            else
+            {
+                var playback = new EncodedPlayback(this, speech);
+                speechSink.Stop();
+                output.PlayEncoded(audio, offset, playback.Report);
+                problem = playback.EndCall();
+                if (problem == null) speechAudioStatus = FormattableString.Invariant($"Encoded {audio.MediaType} speech audio sent to the output from {offset:0} ms (declared {audio.DurationMs} ms).");
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { problem = ex.Message; }
+        if (problem != null) ReportEncodedProblem(speech, time, problem);
+    }
+    void ReportEncodedProblem(SpeakActivity speech, double time, string problem)
+    {
+        speechAudioStatus = "Encoded speech audio not played: " + problem;
+        if (speech.AudioProblemReported) return;
+        speech.AudioProblemReported = true;
+        Raise(new RuntimeErrorEvent(time, "speech-audio", speechAudioStatus));
+    }
+    /// <summary>A problem the speech output reported after its play call returned (any thread): raised at the time this agent has
+    /// processed, at most once per speech, and only while that speech is presented.</summary>
+    void ReportEncodedProblemLater(SpeakActivity speech, string problem)
+    {
+        lock (gate) { if (!disposed && speech.IsPresenting) ReportEncodedProblem(speech, now, problem); }
+    }
+    /// <summary>The problem callback of one encoded play call: a report during the call belongs to the call's logical time; a later one
+    /// (asynchronous decoding or playback) to the time processed when it arrives.</summary>
+    sealed class EncodedPlayback(CharacterAgent agent, SpeakActivity speech)
+    {
+        readonly object sync = new();
+        bool inCall = true;
+        string? immediate;
+        public void Report(string problem)
+        {
+            problem ??= "the speech output reported a problem";
+            lock (sync) { if (inCall) { immediate ??= problem; return; } }
+            agent.ReportEncodedProblemLater(speech, problem);
+        }
+        public string? EndCall() { lock (sync) { inCall = false; return immediate; } }
     }
 
     void OnRequestChanged(AnimationRequest record)

@@ -13,7 +13,9 @@ namespace CharacterRuntime.Tests;
 /// Architecture rules, checked from the project files, the compiled runtime assemblies and the sources:
 /// CharacterRuntime.Core → CharacterRuntime.Acs; CharacterRuntime.Wpf → CharacterRuntime.Core; CharacterRuntime.Blazor → CharacterRuntime.Core;
 /// the conformance runner → CharacterRuntime.Acs, CharacterRuntime.Core; CharacterPlayer.Wpf → CharacterRuntime.Wpf only and
-/// CharacterPlayer.Blazor → CharacterRuntime.Blazor only; no cycles; no edge to an editor project; no production
+/// CharacterPlayer.Blazor → CharacterRuntime.Blazor only; the optional CharacterRuntime.Script → CharacterRuntime.Core,
+/// CharacterRuntime.Pack → CharacterRuntime.Acs, CharacterRuntime.Core and the pack bridge CharacterRuntime.ScriptPack → both (Script and
+/// Pack never reference each other, and the BASIC core of Script references no runtime type); no cycles; no edge to an editor project; no production
 /// packages except the documented Microsoft ones; no stale projects or namespaces.
 /// </summary>
 public sealed class ArchitectureTests
@@ -23,6 +25,7 @@ public sealed class ArchitectureTests
     static readonly Dictionary<string, string> Folders = new()
     {
         ["CharacterRuntime.Acs"] = "src", ["CharacterRuntime.Core"] = "src", ["CharacterRuntime.Wpf"] = "src", ["CharacterRuntime.Blazor"] = "src",
+        ["CharacterRuntime.Script"] = "src", ["CharacterRuntime.Pack"] = "src", ["CharacterRuntime.ScriptPack"] = "src",
         ["CharacterPlayer.Wpf"] = "samples", ["CharacterPlayer.Blazor"] = "samples", ["CharacterRuntime.Conformance"] = "tools",
     };
     static readonly string[] Production = [.. Folders.Keys];
@@ -60,11 +63,18 @@ public sealed class ArchitectureTests
         Assert.Empty(g["CharacterRuntime.Acs"]);
         Assert.Equal(["CharacterRuntime.Acs"], g["CharacterRuntime.Core"]);
         Assert.Equal(["CharacterRuntime.Core"], g["CharacterRuntime.Wpf"]);
-        // The conformance runner is a runtime library (public runtime API only; no editor library).
-        Assert.Equal(["CharacterRuntime.Acs", "CharacterRuntime.Core"], g["CharacterRuntime.Conformance"]);
+        // The conformance runner is a runtime library (the runtime and the optional modules it runs suites for; no editor library).
+        Assert.Equal(["CharacterRuntime.Acs", "CharacterRuntime.Core", "CharacterRuntime.Pack", "CharacterRuntime.Script", "CharacterRuntime.ScriptPack"],
+            g["CharacterRuntime.Conformance"]);
         Assert.Equal(["CharacterRuntime.Wpf"], g["CharacterPlayer.Wpf"]);
         Assert.Equal(["CharacterRuntime.Core"], g["CharacterRuntime.Blazor"]);
         Assert.Equal(["CharacterRuntime.Blazor"], g["CharacterPlayer.Blazor"]);
+        // The optional modules: Script and Pack are independent of each other; only the pack bridge joins them.
+        Assert.Equal(["CharacterRuntime.Core"], g["CharacterRuntime.Script"]);
+        Assert.Equal(["CharacterRuntime.Acs", "CharacterRuntime.Core"], g["CharacterRuntime.Pack"]);
+        Assert.Equal(["CharacterRuntime.Pack", "CharacterRuntime.Script"], g["CharacterRuntime.ScriptPack"]);
+        foreach (string runtime in new[] { "CharacterRuntime.Acs", "CharacterRuntime.Core", "CharacterRuntime.Wpf", "CharacterRuntime.Blazor" })
+            Assert.DoesNotContain(Closure(runtime), d => d is "CharacterRuntime.Script" or "CharacterRuntime.Pack" or "CharacterRuntime.ScriptPack");
         // No project reaches an editor project, even transitively; no cycles anywhere.
         IEnumerable<string> Closure(string p) => g[p].Concat(g[p].SelectMany(Closure)).Distinct();
         foreach (string project in g.Keys)
@@ -92,7 +102,8 @@ public sealed class ArchitectureTests
             Assert.Equal(windows, text.Contains("<UseWPF>true</UseWPF>"));
             Assert.Equal(windows, text.Contains("net10.0-windows"));
         }
-        foreach (string portable in new[] { "CharacterRuntime.Acs", "CharacterRuntime.Core", "CharacterRuntime.Blazor", "CharacterRuntime.Conformance" })
+        foreach (string portable in new[] { "CharacterRuntime.Acs", "CharacterRuntime.Core", "CharacterRuntime.Blazor", "CharacterRuntime.Conformance",
+                     "CharacterRuntime.Script", "CharacterRuntime.Pack", "CharacterRuntime.ScriptPack" })
         {
             string text = File.ReadAllText(ProjectFile(portable));
             Assert.Contains("<IsAotCompatible>true</IsAotCompatible>", text);
@@ -141,6 +152,33 @@ public sealed class ArchitectureTests
                 var ns = Regex.Match(File.ReadAllText(file), @"^namespace ([A-Za-z0-9_.]+)", RegexOptions.Multiline);
                 if (ns.Success) Assert.True(ns.Groups[1].Value == project || ns.Groups[1].Value.StartsWith(project + "."), $"{file}: {ns.Groups[1].Value}");
             }
+    }
+
+    [Fact]
+    public void TheBasicCoreReferencesNoRuntimeType()
+    {
+        // CharacterScript.md §14: lexer, parser, binder, values and interpreter know nothing about characters, ACS or rendering; only
+        // the Hosting namespace (the CharacterRuntime adapter and the script host) uses CharacterRuntime.Core.
+        var runtime = new Regex(@"\b(using\s+(static\s+)?|global::)CharacterRuntime\.(Core|Acs|Pack|Wpf|Blazor)\b|\bCharacterRuntime\.(Core|Acs|Pack)\.[A-Z]");
+        string script = Path.Combine("src", "CharacterRuntime.Script");
+        foreach (string folder in new[] { "Syntax", "Binding", "Values", "Execution" })
+        {
+            string directory = Path.Combine(Root(), script, folder);
+            if (!Directory.Exists(directory)) continue;
+            foreach (string file in Sources(Path.Combine(script, folder))) Assert.False(runtime.IsMatch(File.ReadAllText(file)), file);
+        }
+        // Nor does it name a type of the Hosting namespace (the dependency runs from Hosting to the core only), even in comments.
+        var hostingTypes = Sources(Path.Combine(script, "Hosting"))
+            .SelectMany(f => Regex.Matches(File.ReadAllText(f), @"\b(?:class|struct|record|interface|enum)\s+(?:struct\s+)?([A-Z][A-Za-z0-9_]*)").Select(m => m.Groups[1].Value))
+            .Distinct().ToArray();
+        Assert.Contains("ScriptHost", hostingTypes);
+        var hosting = new Regex(@"\b(" + string.Join("|", hostingTypes) + @")\b");
+        foreach (string folder in new[] { "Syntax", "Binding", "Values", "Execution" })
+            foreach (string file in Sources(Path.Combine(script, folder)))
+                if (hosting.Match(File.ReadAllText(file)) is { Success: true } use) Assert.Fail($"{file} names the Hosting type {use.Value}");
+        // Script and Pack never mention each other's namespace.
+        foreach (string file in Sources(script)) Assert.DoesNotContain("CharacterRuntime.Pack", File.ReadAllText(file));
+        foreach (string file in Sources(Path.Combine("src", "CharacterRuntime.Pack"))) Assert.DoesNotContain("CharacterRuntime.Script", File.ReadAllText(file));
     }
 
     [Fact]

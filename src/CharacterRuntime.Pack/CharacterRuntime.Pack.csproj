@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- CharacterPack (conformance/specifications/CharacterPack.md): restricted ZIP reader, bounded inflation, manifest, integrity,
+       resources, languages and validation levels. Independent of the CharacterScript module (scripts are checked through a port). -->
+  <PropertyGroup><IsAotCompatible>true</IsAotCompatible><IsTrimmable>true</IsTrimmable></PropertyGroup>
+  <PropertyGroup><IsPackable>true</IsPackable><PackageId>CharacterRuntime.Pack</PackageId><Description>CharacterPack for CharacterRuntime: open, verify and load .charpack packages of ACS characters, CharacterScript documents and resources.</Description><PackageTags>acs;microsoft-agent;character;package;zip</PackageTags></PropertyGroup>
+  <ItemGroup><SupportedPlatform Include="browser" /></ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../CharacterRuntime.Acs/CharacterRuntime.Acs.csproj"/>
+    <ProjectReference Include="../CharacterRuntime.Core/CharacterRuntime.Core.csproj"/>
+  </ItemGroup>
+  <ItemGroup><InternalsVisibleTo Include="CharacterRuntime.Pack.Tests" /><InternalsVisibleTo Include="CharacterRuntime.Conformance" /><InternalsVisibleTo Include="CharacterRuntime.Script.Tests" /></ItemGroup>
+</Project>

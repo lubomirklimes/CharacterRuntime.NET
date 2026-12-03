@@ -37,7 +37,7 @@ public sealed class ConformanceSuiteTests
     public void EveryCatalogueGroupHasFixtures()
     {
         var groups = Suite.Value.ByGroup;
-        for (int g = 1; g <= 14; g++) Assert.True(groups.TryGetValue("C" + g, out var count) && count.Total >= 5 && count.Passed == count.Total, "C" + g);
+        for (int g = 1; g <= 17; g++) Assert.True(groups.TryGetValue("C" + g, out var count) && count.Total >= 5 && count.Passed == count.Total, "C" + g);
     }
 
     /// <summary>Reproducibility: the generator's output equals the committed files byte for byte (LF, UTF-8, no byte-order mark), and
@@ -71,7 +71,10 @@ public sealed class ConformanceSuiteTests
             Assert.Equal(input.Length, bytes.Length);
             Assert.True(bytes.Length < 16 * 1024, input.Name);   // synthetic characters only
         });
-        long total = Directory.GetFiles(Root(), "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length);
+        // The repository's own metadata is not part of the fixture set (a clone has a .git directory, a submodule a .git file).
+        string git = Path.Combine(Root(), ".git");
+        long total = Directory.GetFiles(Root(), "*", SearchOption.AllDirectories)
+            .Where(f => f != git && !f.StartsWith(git + Path.DirectorySeparatorChar, StringComparison.Ordinal)).Sum(f => new FileInfo(f).Length);
         Assert.True(total < 4 * 1024 * 1024, "fixture set " + total + " bytes");
     }
 

@@ -31,6 +31,52 @@ public sealed record SpeechAudio(WaveAudio? Audio, double DurationMs, IReadOnlyL
 public sealed record SpeechContent(string Text, WaveAudio? Audio, double? DurationMs = null, IReadOnlyList<SpeechWordMark>? Words = null,
     IReadOnlyList<VisemeCue>? Mouth = null);
 
+/// <summary>Encoded audio that the portable runtime does not decode: recorded speech from encoded audio with a declared duration
+/// (extension R3, Runtime.md §16.5; CharacterPack.md §8.1). The runtime times the speech by <see cref="DurationMs"/> only and hands the bytes
+/// to the speech output (<see cref="IEncodedAudioSink"/>); decoding is a platform service and its result never changes logical behavior.
+/// Immutable (the bytes are copied).</summary>
+/// <remarks>Media types: <c>audio/mpeg</c> (MPEG-1/2 Layer III). WAVE audio (<c>audio/wav</c>) is decoded portably instead: it is spoken as
+/// recorded speech with <see cref="WaveAudio"/> (<see cref="CharacterAgent.Speak(SpeechContent, SpeakOptions?)"/>), timed by its decoded
+/// duration.</remarks>
+public sealed class EncodedAudio
+{
+    /// <summary>The media type of MPEG Layer III audio.</summary>
+    public const string Mpeg = "audio/mpeg";
+    /// <summary>The longest declared duration (the speech duration limit, Runtime.md §19).</summary>
+    public const int MaxDurationMs = 600_000;
+    readonly byte[] data;
+    /// <param name="data">The encoded bytes, as stored (copied).</param>
+    /// <param name="mediaType"><see cref="Mpeg"/> (compared without regard to case); another type is misuse.</param>
+    /// <param name="durationMs">The declared logical duration, 0 … <see cref="MaxDurationMs"/> milliseconds; another value is misuse.</param>
+    public EncodedAudio(ReadOnlySpan<byte> data, string mediaType, int durationMs)
+    {
+        ArgumentNullException.ThrowIfNull(mediaType);
+        if (!string.Equals(mediaType, Mpeg, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException($"Encoded speech audio must be {Mpeg} (audio/wav is decoded portably: speak it as SpeechContent).", nameof(mediaType));
+        if (durationMs is < 0 or > MaxDurationMs) throw new ArgumentOutOfRangeException(nameof(durationMs), $"The declared duration is 0 to {MaxDurationMs} ms.");
+        this.data = data.ToArray(); MediaType = Mpeg; DurationMs = durationMs;
+    }
+    /// <summary>The encoded bytes.</summary>
+    public ReadOnlyMemory<byte> Data => data;
+    public int Length => data.Length;
+    /// <summary>The media type in its canonical lowercase form.</summary>
+    public string MediaType { get; }
+    /// <summary>The declared logical duration in milliseconds: the speech's duration on every platform, whatever the decoded length.</summary>
+    public int DurationMs { get; }
+}
+
+/// <summary>A speech output that can also play <see cref="EncodedAudio"/> (extension R3, Runtime.md §16.5). An output without this interface
+/// cannot play encoded audio: the speech is then silent with one <c>speech-audio</c> runtime error.</summary>
+public interface IEncodedAudioSink : IAudioSink
+{
+    /// <summary>Stops what the voice plays and starts <paramref name="audio"/> <paramref name="offsetMs"/> milliseconds into it (decoding as the
+    /// platform does). Never throws for platform conditions: a problem — no decoder for the media type, a decoder error, a playback failure —
+    /// is reported through <paramref name="problem"/>, during the call or later from any thread, and the voice stays silent from that point.
+    /// The runtime calls <see cref="IAudioSink.Stop"/> at the end of the speech (decoded audio longer than the declared duration is cut
+    /// there) and when the speech is cancelled, interrupted or paused; it restarts the audio at the logical offset on resume.</summary>
+    void PlayEncoded(EncodedAudio audio, double offsetMs, Action<string> problem);
+}
+
 /// <summary>
 /// The narrow, portable speech-provider contract (conformance/specifications/Runtime.md §16). A provider synthesizes text to audio with
 /// whatever timing it can report. The runtime depends on no speech technology: WPF hosts use <c>CharacterRuntime.Wpf.SystemSpeechProvider</c>

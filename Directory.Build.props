@@ -1,5 +1,5 @@
 <Project><PropertyGroup><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><TreatWarningsAsErrors>true</TreatWarningsAsErrors><Deterministic>true</Deterministic></PropertyGroup>
-  <!-- NuGet: only the four runtime libraries are packable (they set IsPackable); players, tools and tests are not. -->
+  <!-- NuGet: only the runtime libraries are packable (they set IsPackable); players, tools and tests are not. -->
   <PropertyGroup>
     <IsPackable>false</IsPackable>
     <!-- Local default. Releases take the version from the Git tag (the release workflow passes -p:Version). -->

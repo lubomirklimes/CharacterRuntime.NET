@@ -1,0 +1,43 @@
+Version 1.0
+' Example 16 - ByRef (the default) and ByVal parameters (CharacterScript.md §7.4). Uses the built-in Pi (decision D-16).
+
+Dim Owl As Character
+
+Public Sub Main()
+    Dim a As Long
+    Dim b As Long
+    Dim x As Double
+    Dim y As Double
+
+    Set Owl = LoadCharacter("owl")
+    Owl.Left = 100: Owl.Top = 100
+    Owl.Show
+
+    a = 1: b = 2
+    Swap a, b                       ' ByRef: now a = 2 and b = 1
+    Owl.Speak "After Swap: " & a & " and " & b & "."
+    Swap (a), b                     ' (a) is a temporary copy: only b changes, so a = 2 and b = 2
+    Owl.Speak "With parentheses: " & a & " and " & b & "."
+
+    x = Owl.Left: y = Owl.Top
+    NextPoint x, y, 45              ' x and y are updated through their references
+    Owl.MoveTo x, y
+
+    Owl.Speak "Doubled: " & Doubled(a) & ". The original is still " & a & "."
+End Sub
+
+Private Sub Swap(First As Long, Second As Long)
+    Dim t As Long
+    t = First: First = Second: Second = t
+End Sub
+
+Private Sub NextPoint(X As Double, Y As Double, ByVal Degrees As Double)
+    Const StepLength As Double = 80
+    X = X + StepLength * Cos(Degrees * Pi / 180)
+    Y = Y + StepLength * Sin(Degrees * Pi / 180)
+End Sub
+
+Private Function Doubled(ByVal N As Long) As Long
+    N = N * 2                       ' ByVal: a writable local copy
+    Doubled = N
+End Function

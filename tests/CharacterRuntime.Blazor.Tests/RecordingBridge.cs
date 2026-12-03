@@ -33,7 +33,7 @@ sealed class RecordingBridge : IBrowserBridge
     }
     public void ClearCanvas(string canvasId) => Calls.Add("clear " + canvasId);
     public void PlaceCanvas(string canvasId, double x, double y, double width, double height, bool visible, bool pixelated)
-        => Calls.Add($"place {canvasId} {x:0.##},{y:0.##} {width:0.##}x{height:0.##} {(visible ? "shown" : "hidden")}{(pixelated ? " pixelated" : "")}");
+        => Calls.Add(FormattableString.Invariant($"place {canvasId} {x:0.##},{y:0.##} {width:0.##}x{height:0.##} {(visible ? "shown" : "hidden")}{(pixelated ? " pixelated" : "")}"));
     public string AudioState() => State;
     public string AudioUnlock() { Calls.Add("audio:unlock"); if (State == "suspended") State = "running"; return State; }
     public bool AudioLoadPcm(int clipId, ReadOnlySpan<byte> pcm, int bitsPerSample, int channels, int sampleRate)
@@ -42,7 +42,7 @@ sealed class RecordingBridge : IBrowserBridge
     public Task<bool> AudioDecodeAsync(int clipId) { Calls.Add($"decode {clipId}"); Clips.Add(clipId); return (Decode ??= new()).Task; }
     public bool AudioPlay(int voiceId, int clipId, double offsetSeconds)
     {
-        Calls.Add($"play voice {voiceId} clip {clipId} @{offsetSeconds:0.###}s");
+        Calls.Add(FormattableString.Invariant($"play voice {voiceId} clip {clipId} @{offsetSeconds:0.###}s"));
         if (State != "running" || !Clips.Contains(clipId)) return false;
         Voices[voiceId] = (clipId, offsetSeconds); return true;
     }
@@ -51,7 +51,7 @@ sealed class RecordingBridge : IBrowserBridge
     public void AudioClose() { Voices.Clear(); Clips.Clear(); Calls.Add("audio:close"); State = "closed"; }
     public bool SpeechInitialize(Action<string, double> onEvent) { SpeechEvents = onEvent; return SpeechAvailable; }
     public string[] SpeechVoices() => VoiceList;
-    public bool SpeechSpeak(int utteranceId, string text, string voiceUri, double rate) { Calls.Add($"speak {utteranceId} '{text}' {voiceUri} x{rate:0.##}"); return true; }
+    public bool SpeechSpeak(int utteranceId, string text, string voiceUri, double rate) { Calls.Add(FormattableString.Invariant($"speak {utteranceId} '{text}' {voiceUri} x{rate:0.##}")); return true; }
     public void SpeechCancel() => Calls.Add("speech:cancel");
     public double[] Memory() => [-1, -1, -1];
     public ValueTask DisposeAsync() { Disposed = true; Calls.Add("bridge:dispose"); return ValueTask.CompletedTask; }

@@ -58,7 +58,7 @@ jobs:
           $dir = 'artifacts/nuget-publish'
           gh release download $env:RELEASE_TAG --dir $dir --pattern '*.nupkg' --pattern '*.snupkg' --pattern 'SHA256SUMS.txt'
           if ($LASTEXITCODE -ne 0) { throw 'Downloading the release assets failed.' }
-          $ids = 'CharacterRuntime.Acs', 'CharacterRuntime.Core', 'CharacterRuntime.Wpf', 'CharacterRuntime.Blazor'
+          $ids = 'CharacterRuntime.Acs', 'CharacterRuntime.Core', 'CharacterRuntime.Script', 'CharacterRuntime.Pack', 'CharacterRuntime.ScriptPack', 'CharacterRuntime.Wpf', 'CharacterRuntime.Blazor'
           $expected = $ids | ForEach-Object { "$_.$version.nupkg"; "$_.$version.snupkg" }
           $actual = Get-ChildItem $dir -File -Filter *.*nupkg | ForEach-Object Name
           if (Compare-Object ($expected | Sort-Object) ($actual | Sort-Object)) { throw "Release packages do not match $version`: $($actual -join ', ')" }
@@ -92,7 +92,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          foreach ($id in 'CharacterRuntime.Acs', 'CharacterRuntime.Core', 'CharacterRuntime.Wpf', 'CharacterRuntime.Blazor') {
+          foreach ($id in 'CharacterRuntime.Acs', 'CharacterRuntime.Core', 'CharacterRuntime.Script', 'CharacterRuntime.Pack', 'CharacterRuntime.ScriptPack', 'CharacterRuntime.Wpf', 'CharacterRuntime.Blazor') {
             dotnet nuget push "artifacts/nuget-publish/$id.$env:RELEASE_VERSION.nupkg" `
               --api-key $env:NUGET_TEMP_KEY --source https://api.nuget.org/v3/index.json
           }

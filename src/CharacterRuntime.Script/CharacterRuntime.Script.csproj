@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- CharacterScript (conformance/specifications/CharacterScript.md): the portable BASIC core (Syntax, Binding, Values, Execution:
+       no reference to CharacterRuntime types) and its CharacterRuntime integration (Hosting: script host, clock, character and host
+       object adapters). Optional: ACS-only consumers do not reference it. -->
+  <PropertyGroup><IsAotCompatible>true</IsAotCompatible><IsTrimmable>true</IsTrimmable></PropertyGroup>
+  <PropertyGroup><IsPackable>true</IsPackable><PackageId>CharacterRuntime.Script</PackageId><Description>CharacterScript for CharacterRuntime: a structured, statically typed BASIC that scripts animated characters, with a deterministic interpreter on the runtime's logical clock.</Description><PackageTags>acs;microsoft-agent;character;basic;script;interpreter</PackageTags></PropertyGroup>
+  <ItemGroup><SupportedPlatform Include="browser" /></ItemGroup>
+  <ItemGroup><ProjectReference Include="../CharacterRuntime.Core/CharacterRuntime.Core.csproj"/></ItemGroup>
+  <!-- The fdlibm-derived math (Values/Fdlibm*.cs) carries its notice in the package. -->
+  <ItemGroup><None Include="../../THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="/" Visible="false" /></ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="CharacterRuntime.Script.Tests" />
+    <InternalsVisibleTo Include="CharacterRuntime.Conformance" />
+  </ItemGroup>
+</Project>

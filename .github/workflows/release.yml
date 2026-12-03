@@ -66,12 +66,16 @@ jobs:
         run: dotnet run --project tools/ConformanceFixtures -c Release --no-build -- conformance --check
       - name: Pack NuGet and symbol packages
         run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true   # a failing native command fails the step at once
           dotnet pack CharacterRuntime.slnx -c Release --no-build -p:Version=$env:RELEASE_VERSION -o artifacts/release
-          $expected = 'Acs', 'Core', 'Wpf', 'Blazor' | ForEach-Object { "CharacterRuntime.$_.$env:RELEASE_VERSION.nupkg"; "CharacterRuntime.$_.$env:RELEASE_VERSION.snupkg" }
+          $expected = 'Acs', 'Core', 'Script', 'Pack', 'ScriptPack', 'Wpf', 'Blazor' | ForEach-Object { "CharacterRuntime.$_.$env:RELEASE_VERSION.nupkg"; "CharacterRuntime.$_.$env:RELEASE_VERSION.snupkg" }
           $actual = Get-ChildItem artifacts/release -File | ForEach-Object Name
           if (Compare-Object ($expected | Sort-Object) ($actual | Sort-Object)) { throw "Unexpected packages: $($actual -join ', ')" }
       - name: Publish CharacterPlayer.Wpf (self-contained win-x64)
         run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true   # a failing native command fails the step at once
           $out = 'artifacts/players/CharacterPlayer.Wpf'
           dotnet publish samples/CharacterPlayer.Wpf -c Release -r win-x64 --self-contained true -p:Version=$env:RELEASE_VERSION -o $out
           Get-ChildItem $out -Recurse -Filter *.pdb | Remove-Item
@@ -79,6 +83,8 @@ jobs:
           Compress-Archive -Path "$out/*" -DestinationPath "artifacts/release/CharacterPlayer.Wpf-$env:RELEASE_VERSION-win-x64.zip"
       - name: Publish CharacterPlayer.Blazor (static web site)
         run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true   # a failing native command fails the step at once
           $out = 'artifacts/players/CharacterPlayer.Blazor'
           dotnet publish samples/CharacterPlayer.Blazor -c Release -p:Version=$env:RELEASE_VERSION -o $out
           Copy-Item LICENSE "$out/wwwroot"
@@ -126,6 +132,7 @@ jobs:
           gh release upload $tag @($assets.FullName) --clobber
           if ($LASTEXITCODE -ne 0) { throw 'Uploading the release assets failed.' }
           $uploaded = gh release view $tag --json assets --jq '.assets[].name'
+          if ($LASTEXITCODE -ne 0) { throw 'Listing the uploaded release assets failed.' }
           $missing = $assets.Name | Where-Object { $_ -notin $uploaded }
           if ($missing) { throw "Missing release assets: $($missing -join ', ')" }
           gh release edit $tag --draft=false --prerelease=$env:RELEASE_PRERELEASE

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><IsTestProject>true</IsTestProject><IsPackable>false</IsPackable></PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1"/>
+    <PackageReference Include="xunit" Version="2.9.3"/>
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4"><PrivateAssets>all</PrivateAssets></PackageReference>
+    <ProjectReference Include="../../src/CharacterRuntime.Acs/CharacterRuntime.Acs.csproj"/>
+    <ProjectReference Include="../../src/CharacterRuntime.Core/CharacterRuntime.Core.csproj"/>
+    <ProjectReference Include="../../src/CharacterRuntime.Script/CharacterRuntime.Script.csproj"/>
+    <ProjectReference Include="../../src/CharacterRuntime.Pack/CharacterRuntime.Pack.csproj"/>
+    <ProjectReference Include="../../src/CharacterRuntime.ScriptPack/CharacterRuntime.ScriptPack.csproj"/>
+    <Compile Include="../Shared/SyntheticAcs.cs" Link="Linked/SyntheticAcs.cs"/>
+    <Compile Include="../CharacterRuntime.Tests/RuntimeCharacter.cs" Link="Linked/RuntimeCharacter.cs"/>
+    <None Include="../../conformance/vectors/RandomVectors.json" Link="RandomVectors.json" CopyToOutputDirectory="PreserveNewest"/>
+    <None Include="../../conformance/vectors/MathVectors.json" Link="MathVectors.json" CopyToOutputDirectory="PreserveNewest"/>
+  </ItemGroup>
+</Project>

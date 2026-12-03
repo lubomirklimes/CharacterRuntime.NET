@@ -1,0 +1,30 @@
+Version 1.0
+' Example 11 - Waiting for a host event. An event that arrives before the script waits is kept in the queue.
+
+Dim Guide As Character
+Dim WithEvents Editor As CodeEditor
+Event Finished(ByVal Tries As Long)
+
+Public Sub Main()
+    Dim success As Boolean
+    Dim attempts As Long
+
+    Set Guide = HostCharacter("guide")
+    Set Editor = HostObject("editor")
+
+    Guide.Speak "Run your program when you are ready."
+    Do
+        Wait For Editor.RunFinished(success)
+        attempts = attempts + 1
+        If Not success Then
+            Guide.Play "Think"
+            Guide.Speak "Not yet. Read the error message and try again."
+        End If
+    Loop Until success Or attempts = 5
+
+    If success Then
+        Guide.Play "Congratulate"
+        Guide.Speak "It works!"
+    End If
+    RaiseEvent Finished(attempts)
+End Sub

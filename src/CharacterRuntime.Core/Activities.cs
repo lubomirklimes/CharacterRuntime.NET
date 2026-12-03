@@ -52,6 +52,7 @@ sealed class VisibilityActivity(CharacterAgent agent, bool show) : IRequestActiv
     }
     /// <summary>Nothing to wait for: the request finishes with its animation, or at once when it has none.</summary>
     public double? Poll(double now, double floor) => began ? beganAt : null;
+    public double? NextDue() => began ? beganAt : null;
     public void End(double time, RequestStatus status, RequestEndReason reason)
     {
         if (!began) return;
@@ -98,6 +99,8 @@ sealed class MoveActivity(CharacterAgent agent, AgentPoint target, double speed,
         return new(from.X + (target.X - from.X) * k, from.Y + (target.Y - from.Y) * k);
     }
     public double? Poll(double now, double floor) => began && start + duration <= now ? start + duration : null;
+    /// <summary>The end of the movement (the only time it emits an event).</summary>
+    public double? NextDue() => began && !ended ? start + duration : null;
     public void Shift(double delta) => start += delta;
     public void End(double time, RequestStatus status, RequestEndReason reason)
     {
@@ -124,8 +127,24 @@ sealed class WaitActivity(AgentRequest target) : IRequestActivity
         double at = Math.Max(Math.Max(begin, end), Math.Min(floor, now));
         return at <= now ? at : null;
     }
+    /// <summary>Known once the target is terminal (then at the latest of its end and this wait's start; the agent raises it to the time
+    /// it already processed); unknown while the target runs: its own agent's schedule covers that.</summary>
+    public double? NextDue() => target.EndedAtMs is double end ? Math.Max(begin, end) : null;
     public void End(double time, RequestStatus status, RequestEndReason reason) { }
     public void Shift(double delta) => begin += delta;
+}
+
+/// <summary>Timed Wait (extension R1, Runtime.md §4.6): holds the queue for a whole number of milliseconds from the request's start, then
+/// completes. It has no animation (the shown frame and a pending exit path or return stay), it is cancellable, interruptible and stoppable
+/// like every request, and a pause moves its end by the paused duration.</summary>
+sealed class TimedWaitActivity(int milliseconds) : IRequestActivity
+{
+    double? end;
+    public void Begin(double time) => end = time + milliseconds;
+    public double? Poll(double now, double floor) => end is double e && e <= now ? e : null;
+    public double? NextDue() => end;
+    public void Shift(double delta) { if (end != null) end += delta; }
+    public void End(double time, RequestStatus status, RequestEndReason reason) { }
 }
 
 /// <summary>Speak and Think: speech audio (synthesized or recorded), word timing, lip-sync and the balloon, under the runtime clock.</summary>
@@ -143,16 +162,25 @@ sealed class SpeakActivity : IRequestActivity
     LipSyncSource lipSource;
     string note = "";
     readonly VisemeTimeline mouth = new();
+    readonly EncodedAudio? encoded;
     bool began, started, ended, recorded, speechDone;
     double begin, start, duration, ticked = -1;
     int wordIndex, nextCue;
     double[] cueTimes = [];
     MouthShape? lastMouth;
 
-    public SpeakActivity(CharacterAgent agent, AgentRequest handle, string text, BalloonKind kind, SpeechContent? content, bool showBalloon, BalloonOptions pacing)
+    public SpeakActivity(CharacterAgent agent, AgentRequest handle, string text, BalloonKind kind, SpeechContent? content, bool showBalloon, BalloonOptions pacing,
+        EncodedAudio? encoded = null)
     {
         this.agent = agent; this.handle = handle; this.text = text; this.kind = kind; this.showBalloon = showBalloon; this.pacing = pacing;
-        if (content != null)
+        if (encoded != null)
+        {
+            // Recorded speech from encoded audio (extension R3): timed by the declared duration only, like recorded speech with audio and a
+            // duration but without cues (no word marks, approximate lip-sync). The audio itself is a platform service.
+            recorded = true; this.encoded = encoded;
+            ready = new(null, encoded.DurationMs, [], [], [], null, $"Recorded speech from encoded {encoded.MediaType} audio (declared duration).");
+        }
+        else if (content != null)
         {
             recorded = true;
             double d = content.DurationMs ?? content.Audio?.DurationMs ?? Paced(text, pacing).Duration;
@@ -161,7 +189,14 @@ sealed class SpeakActivity : IRequestActivity
         else if (kind == BalloonKind.Thought) ready = Silent("Thought balloon (no speech).");
         if (ready != null) Progress(SpeechProgress.Ready);
     }
-    void Progress(SpeechProgress p) => handle.SetSpeech(p, ready != null ? ready.Audio != null : null, ready?.DurationMs, ready?.Note);
+    void Progress(SpeechProgress p) => handle.SetSpeech(p, ready != null ? HasAudio : null, ready?.DurationMs, ready?.Note);
+    bool HasAudio => ready?.Audio != null || encoded != null;
+    /// <summary>The speech duration once it started (the declared duration for encoded audio, capped as every speech).</summary>
+    internal double DurationMs => duration;
+    /// <summary>A <c>speech-audio</c> error was raised for this speech's encoded audio (at most one per speech).</summary>
+    internal bool AudioProblemReported { get; set; }
+    /// <summary>The speech is being presented (started and neither stopped nor finished).</summary>
+    internal bool IsPresenting => started && !ended && !speechDone;
 
     /// <summary>Starts synthesis at submission (it overlaps the wait in the queue). Without a provider the speech is paced from the text.</summary>
     public void StartSynthesis(ISpeechProvider? provider, SpeechVoice? voice, int rate)
@@ -205,7 +240,8 @@ sealed class SpeakActivity : IRequestActivity
             agent.BalloonController.Show(time, handle.Id, kind, text, style, agent.Anchor, revealAll: !style.AutoPace);
         }
         Progress(SpeechProgress.Speaking);
-        if (speech.Audio != null) agent.PlaySpeech(speech.Audio, time);
+        if (encoded != null) agent.PlayEncodedSpeech(this, encoded, time, time);
+        else if (speech.Audio != null) agent.PlaySpeech(speech.Audio, time);
         else if (kind == BalloonKind.Speech) agent.ReportNoSpeechAudio(time, handle.Id, speech.Note);
         ticked = time;
     }
@@ -246,18 +282,37 @@ sealed class SpeakActivity : IRequestActivity
         if (speechDone) return;
         speechDone = true;
         Progress(SpeechProgress.Ended);
-        if (ready?.Audio != null && !completed) agent.StopSpeechAudio();
+        // Encoded audio is also stopped at a completed end: its decoded length may exceed the declared duration (R3).
+        if (encoded != null) agent.StopSpeechAudio(this);
+        else if (ready?.Audio != null && !completed) agent.StopSpeechAudio();
         if (kind == BalloonKind.Speech && lastMouth != null) { lastMouth = null; agent.Raise(new MouthChangedEvent(time, handle.Id, null)); }
         agent.Raise(new SpeechEndedEvent(time, handle.Id, completed));
         agent.BalloonController.Finish(time, handle.Id, completed, pacing.HideDelayMs);
     }
     public MouthShape? MouthAt(double now) => started && !ended && !speechDone && kind == BalloonKind.Speech && now >= start && now < start + duration ? mouth.At(now - start) : null;
     public SpeechState State(double now) => new(handle.Id, text, start, duration, ready?.Voice?.Name, lipSource, MouthAt(now),
-        agent.BalloonController.State.RequestId == handle.Id ? agent.BalloonController.State.RevealedLength : 0, ready?.Audio != null);
-    public void Pause() { if (started && !ended && !speechDone) agent.StopSpeechAudio(); }
+        agent.BalloonController.State.RequestId == handle.Id ? agent.BalloonController.State.RevealedLength : 0, HasAudio);
+    public void Pause() { if (started && !ended && !speechDone) agent.StopSpeechAudio(encoded != null ? this : null); }
     public void Resume(double time)
     {
-        if (started && !ended && !speechDone && ready?.Audio is { } audio && time - start < duration) agent.PlaySpeech(audio, start);
+        if (!started || ended || speechDone || time - start >= duration) return;
+        if (encoded != null) agent.PlayEncodedSpeech(this, encoded, start, time);
+        else if (ready?.Audio is { } audio) agent.PlaySpeech(audio, start);
+    }
+    /// <summary>The next word, mouth change or end of the speech; for a speech waiting for its synthesis, its start once the provider has
+    /// finished (unknown before: the provider is outside logical time).</summary>
+    public double? NextDue()
+    {
+        if (!began || ended) return null;
+        if (!started) return ready != null || synthesis is { IsCompleted: true } ? begin : null;
+        if (speechDone) return null;
+        double end = start + duration, due = end;
+        var words = ready!.Words;
+        if (wordIndex < words.Count) due = Math.Min(due, start + words[wordIndex].OffsetMs);
+        if (kind == BalloonKind.Speech)
+            for (int j = nextCue; j < cueTimes.Length && start + cueTimes[j] < due; j++)
+                if (mouth.At(start + cueTimes[j] - start) != lastMouth) { due = start + cueTimes[j]; break; }   // as Tick evaluates it
+        return due;
     }
     public void Shift(double delta) { begin += delta; if (started) { start += delta; ticked += delta; } }
     public void End(double time, RequestStatus status, RequestEndReason reason)
@@ -291,7 +346,7 @@ sealed class IdleBehavior(CharacterAgent agent, IdleOptions options) : IIdleSour
         if (!Enabled || agent.VisibilityState != AgentVisibility.Visible) return null;
         if (levelIndex < 0) levelIndex = First();
         if (levelIndex < 0) return null;
-        double due = Math.Max(idleSince, lastActivity) + (lastWasIdle ? Options.IntervalMs : Options.FirstDelayMs);
+        double due = DueAfter(idleSince);
         if (due > now) return null;
         string key = agent.StateKey(States[levelIndex])!;
         var handle = new AgentRequest(agent, RequestKind.Idle, key);
@@ -301,6 +356,10 @@ sealed class IdleBehavior(CharacterAgent agent, IdleOptions options) : IIdleSour
             ChooseAnimation = _ => agent.ChooseState(key), Activity = new Counter(this),
         });
     }
+    /// <summary>The due time <see cref="Next"/> uses, without its side effects (Runtime.md §4.7).</summary>
+    public double? Due(double idleSince)
+        => Enabled && agent.VisibilityState == AgentVisibility.Visible && (levelIndex >= 0 || First() >= 0) ? DueAfter(idleSince) : null;
+    double DueAfter(double idleSince) => Math.Max(idleSince, lastActivity) + (lastWasIdle ? Options.IntervalMs : Options.FirstDelayMs);
     public void Activity(double time)
     {
         lastActivity = Math.Max(lastActivity, time); lastWasIdle = false; plays = 0;
@@ -321,6 +380,7 @@ sealed class IdleBehavior(CharacterAgent agent, IdleOptions options) : IIdleSour
         double? began;
         public void Begin(double time) => began = time;
         public double? Poll(double now, double floor) => began;
+        public double? NextDue() => began;
         public void End(double time, RequestStatus status, RequestEndReason reason) { if (status == RequestStatus.Completed) idle.Played(time); }
     }
 }

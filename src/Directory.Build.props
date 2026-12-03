@@ -1,6 +1,6 @@
 <Project>
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
-  <!-- Package settings of the four runtime libraries: icon, README, Source Link (built into the SDK), portable PDBs and .snupkg
+  <!-- Package settings of the runtime libraries: icon, README, Source Link (built into the SDK), portable PDBs and .snupkg
        symbol packages. CI builds map source paths to /_/; this stays limited to src because tests locate files by their source path. -->
   <PropertyGroup>
     <PackageIcon>CharacterRuntime.png</PackageIcon>

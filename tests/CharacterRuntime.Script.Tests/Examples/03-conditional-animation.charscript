@@ -1,0 +1,32 @@
+Version 1.0
+' Example 3 - Choosing animations with If and Select Case.
+
+Dim Fox As Character
+
+Public Sub Main(Optional ByVal Answer As Long = 42)
+    Set Fox = LoadCharacter("fox")
+    Fox.Show
+
+    If Answer = 42 Then
+        Fox.Play "Congratulate"
+        Fox.Speak "Exactly right!"
+    ElseIf Answer > 30 And Answer < 50 Then
+        Fox.Play "Think"
+        Fox.Speak "Close, but not quite."
+    Else
+        Fox.Play "Sad"
+    End If
+
+    Select Case Answer Mod 10
+        Case 0
+            Fox.Speak "A round number."
+        Case 1, 3, 5, 7, 9
+            Fox.Speak "An odd number."
+        Case Is >= 6
+            Fox.Speak "An even number above five in the last digit."
+        Case Else
+            Fox.Speak "A small even last digit."
+    End Select
+
+    If Fox.Visible Then Fox.Play "Wave" Else Fox.Show
+End Sub

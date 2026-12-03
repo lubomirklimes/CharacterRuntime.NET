@@ -94,6 +94,8 @@ sealed class BalloonController
     double? hideAt;
     public BalloonController(Action<AgentEvent> emit) => this.emit = emit;
     public BalloonState State => state;
+    /// <summary>When an auto-hiding balloon hides (null: no hide is pending). Read by <see cref="CharacterAgent.NextDueTime"/>.</summary>
+    public double? HideAt => hideAt;
 
     public void Show(double time, long request, BalloonKind kind, string text, BalloonStyle style, AgentPoint anchor, bool revealAll)
     {

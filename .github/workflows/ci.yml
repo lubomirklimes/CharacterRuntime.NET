@@ -4,6 +4,10 @@ on: [push, pull_request]
 jobs:
   windows:
     runs-on: windows-latest
+    # bash (-e): a failing command in a multi-line step fails the step (pwsh would only report the last command's exit code).
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
         with:
@@ -18,10 +22,19 @@ jobs:
           dotnet test tests/CharacterRuntime.Tests -c Release --no-build
           dotnet test tests/CharacterRuntime.Blazor.Tests -c Release --no-build
           dotnet test tests/CharacterPlayer.Wpf.Tests -c Release --no-build
-      - name: Conformance suite
+          dotnet test tests/CharacterRuntime.Script.Tests -c Release --no-build
+          dotnet test tests/CharacterRuntime.Pack.Tests -c Release --no-build
+      - name: Math vectors with optimized JIT code (no tiering)
+        env:
+          DOTNET_TieredCompilation: '0'
+        run: dotnet test tests/CharacterRuntime.Script.Tests -c Release --no-build --filter FullyQualifiedName~MathVectorTests
+      - name: Conformance suites (runtime, script, pack)
         run: |
           dotnet test tests/CharacterRuntime.Conformance.Tests -c Release --no-build
           dotnet run --project tools/ConformanceFixtures -c Release --no-build -- conformance --check
+          dotnet run --project tools/ConformanceFixtures -c Release --no-build -- conformance --run runtime
+          dotnet run --project tools/ConformanceFixtures -c Release --no-build -- conformance --run script
+          dotnet run --project tools/ConformanceFixtures -c Release --no-build -- conformance --run pack
       - name: Reference players
         run: |
           dotnet build samples/CharacterPlayer.Wpf -c Release --no-restore
@@ -42,10 +55,26 @@ jobs:
           dotnet build src/CharacterRuntime.Acs -c Release
           dotnet build src/CharacterRuntime.Core -c Release
           dotnet build src/CharacterRuntime.Blazor -c Release
+          dotnet build src/CharacterRuntime.Script -c Release
+          dotnet build src/CharacterRuntime.Pack -c Release
+          dotnet build src/CharacterRuntime.ScriptPack -c Release
           dotnet build tools/CharacterRuntime.Conformance -c Release
       - name: Portable runtime tests
         run: |
           dotnet test tests/CharacterRuntime.Tests -c Release
           dotnet test tests/CharacterRuntime.Blazor.Tests -c Release
-      - name: Conformance suite
-        run: dotnet test tests/CharacterRuntime.Conformance.Tests -c Release
+      - name: CharacterScript and CharacterPack tests
+        run: |
+          dotnet test tests/CharacterRuntime.Script.Tests -c Release
+          dotnet test tests/CharacterRuntime.Pack.Tests -c Release
+      - name: Math vectors with optimized JIT code (no tiering)
+        env:
+          DOTNET_TieredCompilation: '0'
+        run: dotnet test tests/CharacterRuntime.Script.Tests -c Release --no-build --filter FullyQualifiedName~MathVectorTests
+      - name: Conformance suites
+        run: |
+          dotnet test tests/CharacterRuntime.Conformance.Tests -c Release
+          dotnet run --project tools/ConformanceFixtures -c Release -- conformance --check
+          dotnet run --project tools/ConformanceFixtures -c Release --no-build -- conformance --run runtime
+          dotnet run --project tools/ConformanceFixtures -c Release --no-build -- conformance --run script
+          dotnet run --project tools/ConformanceFixtures -c Release --no-build -- conformance --run pack
