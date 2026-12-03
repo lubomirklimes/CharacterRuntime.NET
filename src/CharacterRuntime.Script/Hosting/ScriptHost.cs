@@ -145,7 +145,11 @@ public sealed class ScriptHost : IDisposable
     /// <c>scriptHost.advance(target)</c> (§9.3): settles at T, then, while T &lt; target, moves the clock to the earliest of the target,
     /// every <c>Sleep</c> deadline after T and — while an execution or branch waits for a request — the agent host's next due time,
     /// advances the agent host there and settles. Returns the runtime events and script events in trace order (with the script events
-    /// produced since the previous call first). While an instance is suspended by the debugger nothing runs and T does not move.
+    /// produced since the previous call first). While an instance is suspended by the debugger nothing runs, T does not move and
+    /// <see cref="ScriptAdvanceResult.ReachedTarget"/> is false (§9.3 <i>Paused execution</i>), also when T equals the target.
+    /// <para>Disposal during the advance (from a listener or host callback): the advance stops at once — no further settle round runs,
+    /// the clock and the agent host are not moved further — and returns the events so far with
+    /// <see cref="ScriptAdvanceResult.ReachedTarget"/> false.</para>
     /// <para>Partial advance (§9.3, decision N.3): when the per-advance budget (<see cref="AdvanceBudget"/>) runs out, the advance returns
     /// at once — without settling the other instances, taking input or moving the clock — with T ≤ target and
     /// <see cref="ScriptAdvanceResult.ReachedTarget"/> false. The next advance resets the budget and continues the same settle pass from the
@@ -171,7 +175,7 @@ public sealed class ScriptHost : IDisposable
                 bool afterStep = stopped is { AfterStep: true };
                 if (Settle(afterStep) is not { } settled) { normal = true; return Drain(false); }
                 if (afterStep) { lastStep = ProcessedTime; progressed = settled; }
-                while (ProcessedTime < target && !IsSuspended)
+                while (ProcessedTime < target && !IsSuspended && !disposed)
                 {
                     double t = target;
                     foreach (var instance in instances)
@@ -193,7 +197,9 @@ public sealed class ScriptHost : IDisposable
             normal = true;
         }
         finally { advancing = false; EndOperation(normal); }
-        return Drain(ProcessedTime == target);
+        // §9.3 Paused execution: reachedTarget is false while an instance is suspended, also when T = target; a disposal during the
+        // advance stopped it where it was (the clock and the agent host are not moved further)
+        return Drain(!disposed && ProcessedTime == target && !IsSuspended);
     }
 
     /// <summary>The oracle's candidate (Conformance.md §13.6): T + 1 ms instead of R2's future times; work already due at T (events and
@@ -254,6 +260,7 @@ public sealed class ScriptHost : IDisposable
             }
             if (runtimeCalled) { Deliver(); Poll(); runtimeCalled = false; }
             any |= progressed;
+            if (disposed) return any;   // disposed from a callback during this round: no further round, no step (§9.7)
             if (!progressed && !HasInput)
             {
                 // Where the loop used to make a step at T (work due at T while a statement waits for a request), the conformance
@@ -269,10 +276,10 @@ public sealed class ScriptHost : IDisposable
 
     /// <summary>Host input (clicks, host object events, host call completions): queued in delivery order, moved into the instances at the
     /// next settle round (§9.3 "Host event delivery"). Never processed reentrantly.</summary>
-    internal void Enqueue(Action action) { lock (inputGate) input.Enqueue(action); }
+    internal void Enqueue(Action action) { lock (inputGate) if (!disposed) input.Enqueue(action); }   // input after disposal is ignored
 
     Action? TakeInput() { lock (inputGate) return input.Count > 0 ? input.Dequeue() : null; }
-    bool HasInput { get { lock (inputGate) return input.Count > 0; } }
+    internal bool HasInput { get { lock (inputGate) return input.Count > 0; } }
 
     // ─────────────────────────────────────────── requests ───────────────────────────────────────────
 
@@ -466,7 +473,8 @@ public sealed class ScriptHost : IDisposable
     internal bool IsDisposed => disposed;
 
     /// <summary>Disposes every instance (§9.7: their executions are cancelled and their script-owned characters unloaded). The agent host
-    /// and its other agents are untouched.</summary>
+    /// and its other agents are untouched. Pending host input is dropped, and input delivered later is ignored. Disposing twice is
+    /// harmless; disposing from a callback during <see cref="Advance"/> ends that advance where it is (see there).</summary>
     public void Dispose()
     {
         if (disposed) return;
@@ -475,9 +483,8 @@ public sealed class ScriptHost : IDisposable
             try { foreach (var instance in instances.ToArray()) instance.Dispose(); }
             finally
             {
-                disposed = true;
                 stopped = null;
-                lock (inputGate) input.Clear();
+                lock (inputGate) { disposed = true; input.Clear(); }
             }
         });
     }

@@ -1,3 +1,4 @@
+using CharacterRuntime.Script;
 using System.Diagnostics;
 using CharacterRuntime.Script.Execution;
 using Xunit;
@@ -77,6 +78,30 @@ public sealed class WorkUnitTests
                 t = Left$(t, 1000)
             Next
             """).Completed();
+    }
+
+    /// <summary>§17: a string built-in call is one bulk operation whose size is the result's length plus the lengths of all its string
+    /// arguments (scalar values), floored after the sum: two 600-value arguments cost 1 unit, which the third statement pays.</summary>
+    [Theory]
+    [InlineData(4, true)]
+    [InlineData(3, false)]
+    public void StringBuiltin_SumsArgumentsBeforeFlooring(int limit, bool completes)
+    {
+        var r = Eval(OutEvent + "Dim s As String\nDim n As Long\nPublic Sub Main()\n    s = Space$(600)\n    n = InStr(s, s)\n    RaiseEvent Out(CStr(n))\nEnd Sub\n",
+            new ScriptLimits { MaxStatementsPerTime = limit });
+        if (completes) { r.Completed(); Assert.Equal(["1"], r.Out()); }
+        else { Assert.Equal(1050, r.Error!.Value.Number); Assert.Empty(r.Raised); }
+    }
+
+    /// <summary>§17: sizes are scalar values (600 astral scalars are 1,200 UTF-16 code units but cost no unit), and each call is
+    /// floored on its own (three calls of 1,023 values cost nothing).</summary>
+    [Fact]
+    public void StringBuiltin_CountsScalarsPerCall()
+    {
+        var r = Eval(OutEvent + "Dim s As String\nDim n As Long\nPublic Sub Main()\n    s = String$(600, Chr$(&H1F600))\n    n = Len(s) + Len(s)\n" +
+            "    s = Space$(1023)\n    n = Len(s) + Len(s) + Len(s)\n    RaiseEvent Out(CStr(n))\nEnd Sub\n", new ScriptLimits { MaxStatementsPerTime = 5 });
+        r.Completed();
+        Assert.Equal(["3069"], r.Out());
     }
 
     [Fact]

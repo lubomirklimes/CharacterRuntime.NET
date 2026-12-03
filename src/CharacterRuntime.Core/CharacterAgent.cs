@@ -62,6 +62,7 @@ public sealed class CharacterAgent : IDisposable, IAsyncDisposable
         Diagnostics = new(source switch { AcsCharacterSource => CharacterFormat.Acs2, Acs15CharacterSource => CharacterFormat.Acs15, _ => CharacterFormat.Unknown },
             $"{source.Character.Major}.{source.Character.Minor}", source.Character.Warnings, source.UnavailableAnimations, ttsProblem, balloonProblem);
         now = Clock.NowMs;
+        Scheduler.StartIdleReference(now);   // idle counts from the agent's creation, not from time 0 (Runtime.md §12)
         UpdateFrame();
     }
 

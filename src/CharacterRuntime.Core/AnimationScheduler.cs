@@ -416,6 +416,10 @@ public sealed class AnimationScheduler
         }
         if (presentedFrame >= 0) EmitRest(time); else ClearPresentation(time);
     }
+    /// <summary>Sets the idle reference of a scheduler that has processed nothing yet: its owner's creation time, from which the first idle
+    /// delay of an agent that never had a request counts (Runtime.md §12, §4.7: before the first advance the processed time is the clock's
+    /// time at creation).</summary>
+    internal void StartIdleReference(double time) { if (!haveClock) idleSince = time; }
     public void Pause(double now) { Update(now); if (!IsPaused) { IsPaused = true; pausedAt = now; Emit(now, "paused"); } }
     public void Resume(double now)
     {

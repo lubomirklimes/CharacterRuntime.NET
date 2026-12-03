@@ -58,10 +58,9 @@ internal sealed partial class ScriptInstance
                     var args = new ScriptValue[call.Arguments.Count];
                     for (int i = 0; i < args.Length; i++) args[i] = (await Eval(act, call.Arguments[i])).Value;
                     var result = CheckLength(Builtins.Evaluate(call.Function, args));
-                    // a string built-in scans its string arguments and builds its result (decision N.1)
-                    long n = StringWork(result);
-                    foreach (var a in args) n += StringWork(a);
-                    Work(n);
+                    // a string built-in is one bulk operation (§17 work units): the result's length plus the length of every string
+                    // argument, in scalar values, summed before ⌊n / 1,024⌋ is taken (decision N.1)
+                    Work(StringBuiltinWork(result, args));
                     return Slot.Of(result);
                 }
             case BoundIntrinsicCall intrinsic: return await EvalIntrinsic(act, intrinsic);
@@ -97,7 +96,20 @@ internal sealed partial class ScriptInstance
         return ScriptOperators.Logical(op, left, right);
     }
 
-    /// <summary>The scalar values of a string value for <see cref="Work"/> (0 for short strings and other values: they cost no unit).</summary>
+    /// <summary>The size of a string built-in call for <see cref="Work"/>: the scalar values of its result and of all its string arguments
+    /// together. A total under 1,024 UTF-16 code units has fewer than 1,024 scalar values and costs no unit, so it is not counted.</summary>
+    static long StringBuiltinWork(ScriptValue result, ScriptValue[] args)
+    {
+        long utf16 = result.Type == ScriptScalarType.String ? result.AsString.Length : 0;
+        foreach (var a in args) if (a.Type == ScriptScalarType.String) utf16 += a.AsString.Length;
+        if (utf16 < 1024) return 0;
+        long n = result.Type == ScriptScalarType.String ? ScalarText.Length(result.AsString) : 0;
+        foreach (var a in args) if (a.Type == ScriptScalarType.String) n += ScalarText.Length(a.AsString);
+        return n;
+    }
+
+    /// <summary>The scalar values of a string value for a single-string bulk operation (concatenation) for <see cref="Work"/> (0 for
+    /// strings under 1,024 UTF-16 code units and other values: they cost no unit).</summary>
     static long StringWork(ScriptValue value) =>
         value.Type == ScriptScalarType.String && value.AsString.Length >= 1024 ? ScalarText.Length(value.AsString) : 0;
 

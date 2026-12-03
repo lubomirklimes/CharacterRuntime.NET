@@ -32,8 +32,8 @@ public sealed class ScriptConformanceTests
         var failing = suite.Fixtures.Where(f => !f.Pass).Select(f => f.Id).Order(StringComparer.Ordinal).ToArray();
         Assert.Equal(TriagedDifferences.Order(StringComparer.Ordinal), failing);
         Assert.All(suite.Fixtures, f => Assert.DoesNotContain("runnerError", Canonical.Serialize(f.Actual)));
-        Assert.Equal(327, suite.Fixtures.Count);
-        Assert.Equal(327, suite.Passed);
+        Assert.Equal(341, suite.Fixtures.Count);
+        Assert.Equal(341, suite.Passed);
     }
 
     [Fact]

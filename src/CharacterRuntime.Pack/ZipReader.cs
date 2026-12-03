@@ -51,6 +51,7 @@ internal static class ZipReader
     const int EndLength = 22, CentralLength = 46, LocalLength = 30, MaxEndSearch = EndLength + 0xFFFF;
     /// <summary>General-purpose flag bits of encryption: 0 (encrypted), 6 (strong encryption), 13 (encrypted central directory).</summary>
     const ushort EncryptionFlags = 1 | 1 << 6 | 1 << 13;
+    const ushort Zip64ExtraId = 0x0001, UnicodePathExtraId = 0x7075;
 
     sealed class Failure(PackDiagnostic diagnostic) : Exception(diagnostic.Message) { public PackDiagnostic Diagnostic { get; } = diagnostic; }
     static Failure Fail(string code, string path, string message) => new(PackDiagnostic.Create(code, path, message));
@@ -65,21 +66,18 @@ internal static class ZipReader
     static ZipDirectory Read(PackInput input, PackLimits limits)
     {
         long size = input.Length;
-        // Row 1: size, the end record by position and comment length, no end signature inside the comment.
+        // Row 1: size; the end record is the highest signature in the last 65,557 bytes, and its comment must end the archive exactly.
         if (size > limits.MaxPackageBytes) throw Fail(PackCodes.SizeLimit, "", $"The archive has {Text(size)} bytes; the limit is {Text(limits.MaxPackageBytes)}.");
         if (size < EndLength) throw Fail(PackCodes.ArchiveStructure, "", "The archive is too small to hold an end-of-central-directory record.");
         int tailLength = (int)Math.Min(size, MaxEndSearch);
         long tailStart = size - tailLength;
         byte[] tail = input.ReadArray(tailStart, tailLength);
-        int found = -1;
-        for (int i = tailLength - EndLength; i >= 0; i--)
-        {
-            if (U32(tail, i) == EndSignature && i + EndLength + U16(tail, i + 20) == tailLength) { found = i; break; }
-        }
-        if (found < 0) throw Fail(PackCodes.ArchiveStructure, "", "No end-of-central-directory record whose comment ends the archive exactly (missing record or trailing data).");
+        int found = tail.AsSpan().LastIndexOf((ReadOnlySpan<byte>)[0x50, 0x4B, 0x05, 0x06]);
+        if (found < 0) throw Fail(PackCodes.ArchiveStructure, "", "No end-of-central-directory record in the last 65,557 bytes.");
+        if (found + EndLength > tailLength) throw Fail(PackCodes.ArchiveStructure, "", "The last end-of-central-directory signature is not followed by a complete end record.");
+        if (found + EndLength + U16(tail, found + 20) != tailLength)
+            throw Fail(PackCodes.ArchiveStructure, "", "The end record's comment does not end the archive exactly (trailing data or a second end record).");
         long end = tailStart + found;
-        if (tail.AsSpan(found + EndLength).IndexOf((ReadOnlySpan<byte>)[0x50, 0x4B, 0x05, 0x06]) >= 0)
-            throw Fail(PackCodes.ArchiveStructure, "", "The archive comment contains the end-of-central-directory signature.");
         ushort disk = U16(tail, found + 4), centralDisk = U16(tail, found + 6), onDisk = U16(tail, found + 8), total = U16(tail, found + 10);
         uint centralSize = U32(tail, found + 12), centralOffset = U32(tail, found + 16);
 
@@ -133,7 +131,8 @@ internal static class ZipReader
             if ((r.Flags & EncryptionFlags) != 0) throw Fail(PackCodes.UnsupportedArchiveFeature, path, "The entry is encrypted.");
             if (r.Method is not (0 or 8)) throw Fail(PackCodes.UnsupportedArchiveFeature, path, $"Compression method {Text(r.Method)} is not supported (only 0 stored and 8 deflate).");
             if (r.Method == 0 && r.CompressedSize != r.UncompressedSize) throw Fail(PackCodes.UnsupportedArchiveFeature, path, "A stored entry's compressed and uncompressed sizes differ.");
-            if (HasZip64Extra(r.Extra)) throw Fail(PackCodes.UnsupportedArchiveFeature, path, "The entry has a ZIP64 extra field.");
+            if (HasExtra(r.Extra, Zip64ExtraId)) throw Fail(PackCodes.UnsupportedArchiveFeature, path, "The entry has a ZIP64 extra field.");
+            if (HasExtra(r.Extra, UnicodePathExtraId)) throw Fail(PackCodes.UnsupportedArchiveFeature, path, "The entry has a Unicode Path extra field (0x7075).");
         }
         // Row 5: names.
         foreach (var r in records)
@@ -143,16 +142,17 @@ internal static class ZipReader
             bool valid = name.EndsWith('/') ? PackPaths.IsValid(name[..^1]) && r.UncompressedSize == 0 && r.CompressedSize == 0 : PackPaths.IsValid(name);
             if (!valid) throw Fail(PackCodes.InvalidPath, name, name.EndsWith('/') ? "The directory entry is not a valid path followed by '/' with both sizes 0." : "The entry name is not a valid path (CharacterPack.md §6.1).");
         }
-        // Row 6: Unix file types.
+        // Row 6: file types in the high 4 bits of the external attributes, whatever the made-by host; the MS-DOS directory attribute.
         foreach (var r in records)
         {
-            if (r.VersionMadeBy >> 8 != 3) continue;
-            uint type = r.ExternalAttributes >> 16 & 0xF000;
+            uint type = r.ExternalAttributes >> 28 & 0xF;
             bool directory = r.DisplayName.EndsWith('/');
-            if (type == 0xA000) throw Fail(PackCodes.Symlink, r.DisplayName, "The entry is a symbolic link.");
-            if (type is not (0 or 0x8000 or 0x4000)) throw Fail(PackCodes.InvalidEntry, r.DisplayName, $"The entry's Unix file type 0x{type:X4} is not a regular file or directory.");
-            if (type == 0x4000 && !directory || type == 0x8000 && directory)
-                throw Fail(PackCodes.InvalidEntry, r.DisplayName, "The entry's Unix file type disagrees with its name (directories end with '/').");
+            if (type == 0xA) throw Fail(PackCodes.Symlink, r.DisplayName, "The entry is a symbolic link.");
+            if (type is not (0 or 8 or 4)) throw Fail(PackCodes.InvalidEntry, r.DisplayName, $"The entry's file type 0x{type << 12:X4} is not a regular file or directory.");
+            if (type == 4 && !directory || type == 8 && directory)
+                throw Fail(PackCodes.InvalidEntry, r.DisplayName, "The entry's file type disagrees with its name (directories end with '/').");
+            if (!directory && (r.ExternalAttributes & 0x10) != 0)
+                throw Fail(PackCodes.InvalidEntry, r.DisplayName, "The file entry has the MS-DOS directory attribute.");
         }
         // Row 7: duplicates.
         var names = new HashSet<string>(StringComparer.Ordinal);
@@ -203,8 +203,11 @@ internal static class ZipReader
             if (!Agrees(crc, r.Crc, descriptor) || !Agrees(compressed, r.CompressedSize, descriptor) || !Agrees(uncompressed, r.UncompressedSize, descriptor))
                 throw Fail(PackCodes.ArchiveStructure, path, "The local header's CRC-32 or sizes differ from the central record.");
             // DECISIONS §L.1: a ZIP64 extra field in the local header is refused like one in the central record.
-            if (HasZip64Extra(input.ReadArray(r.LocalOffset + LocalLength + nameLength, extraLength)))
+            byte[] localExtra = input.ReadArray(r.LocalOffset + LocalLength + nameLength, extraLength);
+            if (HasExtra(localExtra, Zip64ExtraId))
                 throw Fail(PackCodes.UnsupportedArchiveFeature, path, "The local header has a ZIP64 extra field.");
+            if (HasExtra(localExtra, UnicodePathExtraId))
+                throw Fail(PackCodes.UnsupportedArchiveFeature, path, "The local header has a Unicode Path extra field (0x7075).");
             entries[r.Index] = new ZipEntry
             {
                 Name = path, Index = r.Index, IsDirectory = path.EndsWith('/'), Method = r.Method, Flags = r.Flags, Crc = r.Crc,
@@ -253,13 +256,15 @@ internal static class ZipReader
         return new ZipDirectory(entries, centralOffset, centralSize);
     }
 
-    static bool HasZip64Extra(byte[] extra)
+    /// <summary>Whether an extra field has a block with this id: blocks of a 2-byte id and a 2-byte size from byte 0; a block header that
+    /// fits counts even when its data runs past the field.</summary>
+    static bool HasExtra(byte[] extra, ushort wanted)
     {
         int p = 0;
         while (p + 4 <= extra.Length)
         {
             ushort id = U16(extra, p), length = U16(extra, p + 2);
-            if (id == 0x0001) return true;
+            if (id == wanted) return true;
             p += 4 + length;
         }
         return false;

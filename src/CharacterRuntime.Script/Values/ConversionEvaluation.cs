@@ -78,12 +78,14 @@ internal static class ConversionEvaluation
     }
 
     /// <summary>§11.2 <c>CBool</c> of a String: "True"/"False" ignoring ASCII case, or a number string (≠ 0); blanks around the text
-    /// are ignored as for number strings; error 13 otherwise.</summary>
+    /// are ignored as for number strings; error 13 otherwise. The match folds A–Z only (<see cref="System.Text.Ascii"/>): never
+    /// Unicode or culture case folding, so no non-ASCII text ("fal\u017Fe", fullwidth or Cyrillic letters) matches, whatever the
+    /// globalization mode.</summary>
     static bool StringToBoolean(string text)
     {
         var s = text.AsSpan().Trim(" \t");
-        if (s.Equals("True", StringComparison.OrdinalIgnoreCase)) return true;
-        if (s.Equals("False", StringComparison.OrdinalIgnoreCase)) return false;
+        if (System.Text.Ascii.EqualsIgnoreCase(s, "True")) return true;
+        if (System.Text.Ascii.EqualsIgnoreCase(s, "False")) return false;
         return ParseNumberString(text) != 0;
     }
 

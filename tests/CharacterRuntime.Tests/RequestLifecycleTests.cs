@@ -233,4 +233,21 @@ public sealed class RequestLifecycleTests
         Assert.Equal(0, none.IdleLevel);
         Assert.DoesNotContain(Run(none, clock, 2000), e => e is RequestStartedEvent);
     }
+    [Fact]
+    public void IdleCountsFromTheAgentsCreationNotFromTimeZero()
+    {
+        // An agent created visible at 10,000 ms that never had a request: the first idle is due 4,000 ms after its creation (the processed
+        // time before the first advance, Runtime.md §4.7), never at a time before it existed (Runtime.md §2, §12).
+        var clock = new ManualClock(10_000);
+        using var late = Agent(clock, idle: true);
+        Assert.Equal(14_000, late.NextDueTime());
+        var events = Run(late, clock, 5000);
+        Assert.Equal([14_000.0], events.OfType<RequestStartedEvent>().Where(e => e.Kind == RequestKind.Idle).Select(e => e.TimeMs));
+        Assert.All(events, e => Assert.True(e.TimeMs >= 10_000));
+        // Created at 1,000 ms and paused for 2,000 ms before its first request: 1,000 + 4,000 + 2,000.
+        var early = new ManualClock(1000);
+        using var paused = Agent(early, idle: true);
+        Run(paused, early, 500); paused.Pause(); Run(paused, early, 2000); paused.Resume();
+        Assert.Equal(7000, Run(paused, early, 4000).OfType<RequestStartedEvent>().First(e => e.Kind == RequestKind.Idle).TimeMs);
+    }
 }

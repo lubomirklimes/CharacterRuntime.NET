@@ -110,7 +110,27 @@ public sealed class ZipProfileTests
     {
         var e = Error(Layout(z => z.Comment = [.. "x"u8, 0x50, 0x4B, 0x05, 0x06, .. "yz"u8]).Bytes);
         Assert.Equal("archive-structure", e?.Code);
-        Assert.Contains("comment", e!.Message);
+        Assert.Contains("end record", e!.Message);
+    }
+
+    [Fact]
+    public void TheLastEndSignatureIsTheEndRecord()
+    {
+        // A signature on the comment length (0x4B50, the comment starting 05 06) is the last one: a second end record whose own
+        // comment length does not end the archive.
+        var straddling = new byte[0x4B50]; straddling[0] = 0x05; straddling[1] = 0x06;
+        Assert.Equal("archive-structure", Code(Layout(z => z.Comment = straddling).Bytes));
+        // The comment is a complete end record of an empty archive at its own offset: it is the end record, and the entries before it
+        // are unaccounted bytes.
+        var plain = Layout(z => z.Comment = new byte[22]);
+        var bytes = plain.Bytes;
+        int q = plain.End + 22;
+        byte[] fake = [0x50, 0x4B, 0x05, 0x06, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        BinaryPrimitives.WriteUInt32LittleEndian(fake.AsSpan(16), (uint)q);
+        fake.CopyTo(bytes, q);
+        Assert.Equal("archive-structure", Code(bytes));
+        // Partial signatures in the comment, and one cut by the end of the archive, are not end records.
+        Assert.Null(Code(Layout(z => z.Comment = [0x50, 0x4B, 0x05, 0x07, 0x05, 0x06, 0x50, 0x4B, 0x05]).Bytes));
     }
 
     // ------------------------------------------------------------------ row 2: ZIP64, disks, counts, position
@@ -307,6 +327,26 @@ public sealed class ZipProfileTests
         Assert.Null(Code(Layout(z => z.Items[1].CentralExtra = [0x55, 0x54, 0x04, 0x00, 0x01, 0x00, 0x01, 0x00]).Bytes));
     }
 
+    static readonly byte[] UnicodePath = [0x75, 0x70, 0x0A, 0x00, 0x01, 0, 0, 0, 0, (byte)'a', (byte)'.', (byte)'a', (byte)'c', (byte)'s'];
+
+    [Fact]
+    public void UnicodePathExtraFieldsAreUnsupported()
+    {
+        var central = Error(Layout(z => z.Items[1].CentralExtra = UnicodePath).Bytes);
+        Assert.Equal("unsupported-archive-feature", central?.Code);
+        Assert.Equal("characters/robot.acs", central?.Path);
+        Assert.Contains("Unicode Path", central!.Message);
+        var local = Error(Layout(z => z.Items[1].LocalExtra = UnicodePath).Bytes);
+        Assert.Equal("unsupported-archive-feature", local?.Code);
+        Assert.Contains("local header", local!.Message);
+        // A block header whose data runs past the field still counts; the id inside another block's data and 0x6375 do not.
+        Assert.Equal("unsupported-archive-feature", Code(Layout(z => z.Items[1].CentralExtra = [0x75, 0x70, 0x20, 0x00, 0x01]).Bytes));
+        Assert.Null(Code(Layout(z => z.Items[1].CentralExtra = [0x55, 0x54, 0x04, 0x00, 0x75, 0x70, 0x00, 0x00]).Bytes));
+        Assert.Null(Code(Layout(z => z.Items[1].CentralExtra = [0x75, 0x63, 0x05, 0x00, 0x01, 0, 0, 0, 0]).Bytes));
+        // Row 4 comes before row 5: a Unicode Path field on a later record is reported before an invalid name on an earlier one.
+        Assert.Equal("unsupported-archive-feature", Code(Layout(z => { z.Items[0].Name = "Bad.json"; z.Items[1].CentralExtra = UnicodePath; }).Bytes));
+    }
+
     // ------------------------------------------------------------------ rows 5–7: names, file types, duplicates
 
     [Theory]
@@ -368,10 +408,36 @@ public sealed class ZipProfileTests
         Assert.Equal("invalid-entry", Code(Layout(z => z.Add("characters/", [], false, i => { i.VersionMadeBy = 0x0314; i.ExternalAttributes = 0x81A40000; })).Bytes));
     }
 
+    [Theory]
+    [InlineData(0x0014)]   // MS-DOS
+    [InlineData(0x0A14)]   // Windows NTFS
+    [InlineData(0x1314)]   // OS X
+    [InlineData(0x1E14)]   // unassigned
+    public void FileTypesAreReadUnderEveryHost(int madeBy)
+    {
+        Assert.Equal("symlink", Code(Layout(z => { z.Items[1].VersionMadeBy = (ushort)madeBy; z.Items[1].ExternalAttributes = 0xA1FF0000; }).Bytes));
+        Assert.Equal("invalid-entry", Code(Layout(z => { z.Items[1].VersionMadeBy = (ushort)madeBy; z.Items[1].ExternalAttributes = 0x11A40000; }).Bytes));
+        Assert.Equal("invalid-entry", Code(Layout(z => { z.Items[1].VersionMadeBy = (ushort)madeBy; z.Items[1].ExternalAttributes = 0x41ED0000; }).Bytes));
+    }
+
     [Fact]
-    public void FileTypesAreOnlyReadFromUnixRecords()
-        // Made by MS-DOS (0): the high attribute bytes are not a Unix mode.
-        => Assert.Null(Code(Layout(z => { z.Items[1].VersionMadeBy = 0x0014; z.Items[1].ExternalAttributes = 0xA1FF0000; }).Bytes));
+    public void TheMsDosDirectoryAttributeIsOnlyAllowedOnDirectories()
+    {
+        Assert.Equal("invalid-entry", Code(Layout(z => { z.Items[1].VersionMadeBy = 0x0014; z.Items[1].ExternalAttributes = 0x10; }).Bytes));
+        Assert.Equal("invalid-entry", Code(Layout(z => { z.Items[1].VersionMadeBy = 0x0314; z.Items[1].ExternalAttributes = 0x81A40010; }).Bytes));
+        // A symbolic link with the directory attribute is reported as a link.
+        Assert.Equal("symlink", Code(Layout(z => { z.Items[1].VersionMadeBy = 0x0014; z.Items[1].ExternalAttributes = 0xA1FF0010; }).Bytes));
+        Assert.Null(Code(Layout(z => z.Add("characters/", [], false, i => { i.VersionMadeBy = 0x0014; i.ExternalAttributes = 0x10; })).Bytes));
+    }
+
+    [Theory]
+    [InlineData(0x0014, 0x00000021u)]   // Windows: read-only and archive
+    [InlineData(0x0A14, 0x00000020u)]   // NTFS host: archive
+    [InlineData(0x0014, 0x81B60000u)]   // Python zipfile on Windows
+    [InlineData(0x0014, 0x81A48020u)]   // 7-Zip Unix extension
+    [InlineData(0x0314, 0x81A44000u)]   // ditto
+    public void WindowsAndOtherWriterAttributesAreAccepted(int madeBy, uint attributes)
+        => Assert.Null(Code(Layout(z => { z.Items[1].VersionMadeBy = (ushort)madeBy; z.Items[1].ExternalAttributes = attributes; }).Bytes));
 
     [Fact]
     public void DuplicateNamesAreRefused()

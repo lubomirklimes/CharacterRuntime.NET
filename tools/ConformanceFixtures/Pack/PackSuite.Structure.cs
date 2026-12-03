@@ -301,7 +301,7 @@ public static partial class PackSuite
         Open("P03-valid-paths", "Valid paths: device-like names that are not device names, .. inside a segment, 64-character segments, 8 segments, 200 bytes, a directory entry",
             paths, Archive("pack-names-valid", ZipWriter.Write(ventries).Bytes), Opened(vm));
 
-        // Unix file types (made-by host 3)
+        // Unix file types
         void Mode(string suffix, string title, uint attributes, ushort madeBy, object? expected)
             => Open("P03-" + suffix, title, ["CP §10.1"], "pack-small", expected, [U16(L.Central[2] + 4, madeBy), U32(L.Central[2] + 38, attributes)]);
         Mode("unix-symbolic-link", "A Unix symbolic link (mode 0120777)", 0xA1FF0000, UnixMadeBy, Error("symlink"));
@@ -311,7 +311,8 @@ public static partial class PackSuite
         Mode("unix-socket", "A Unix socket (mode 0140755)", 0xC1ED0000, UnixMadeBy, Error("invalid-entry"));
         Mode("unix-regular-file", "A Unix regular file (mode 0100644) is accepted", UnixFile, UnixMadeBy, small);
         Mode("unix-type-unset", "Host 3 with no file type bits is accepted", 0x01A40000, UnixMadeBy, small);
-        Mode("dos-host-attributes-not-interpreted", "Symbolic-link bits under host 0 (MS-DOS) are not a Unix file type", 0xA1FF0000, 20, small);
+        // The file type is read under every host (CP §10.1 row 6): ditto (macOS) makes a symbolic link from these bits under host 0.
+        Mode("dos-host-attributes-not-interpreted", "Symbolic-link bits under host 0 (MS-DOS) are a symbolic link too (the file type is read under every host)", 0xA1FF0000, 20, Error("symlink"));
 
         // duplicates and collisions
         Open("P03-duplicate-entry", "Two central records with the same name", ["CP §10.1"],

@@ -15,6 +15,8 @@ public sealed class ScriptSession
     readonly Func<string, byte[]> character;
     readonly ManualClock clock = new();
     readonly List<Slot> slots = [];
+    /// <summary>Agents with a later creation time (<c>at</c>, Conformance.md §6.1), in creation order.</summary>
+    readonly List<(long At, IReadOnlyDictionary<string, object?> Input)> pending = [];
     readonly List<object?> events = [], frames = [], audio = [], calls = [];
     readonly SortedDictionary<string, object?> images = new(StringComparer.Ordinal);
 
@@ -38,9 +40,17 @@ public sealed class ScriptSession
     public SortedDictionary<string, object?> Run()
     {
         using var host = new AgentHost(clock);
-        foreach (var a in In.List(input, "agents").Cast<IReadOnlyDictionary<string, object?>>()) slots.Add(Load(host, a));
+        long previous = 0; bool first = true;
+        foreach (var a in In.List(input, "agents").Cast<IReadOnlyDictionary<string, object?>>())
+        {
+            long at = In.Int(a, "at", 0);
+            if (at < previous || (first && at != 0)) throw new ConformanceException("fixture", "Agent creation times start at 0 and do not decrease.");
+            if (at == 0) slots.Add(Load(host, a)); else pending.Add((at, a));
+            previous = at; first = false;
+        }
         var steps = In.List(input, "steps");
         for (int i = 0; i < steps.Count; i++) Step(host, i, (IReadOnlyDictionary<string, object?>)steps[i]!);
+        if (pending.Count > 0) throw new ConformanceException("fixture", "The script never reaches an agent's creation time.");
         foreach (var slot in slots) if (slot.Images.Count > 0) images[slot.Id] = slot.Images;
         return Obj(
             ("events", events), ("frames", frames), ("images", images), ("audio", audio), ("calls", calls),
@@ -80,6 +90,17 @@ public sealed class ScriptSession
         if (In.FlagOrNull(a, "balloon") is bool balloon) slot.Agent.BalloonEnabled = balloon;
         return slot;
     }
+    /// <summary>Moves the clock to <paramref name="target"/>; an agent whose creation time is passed is created at exactly that time on the
+    /// way (no host advance there).</summary>
+    void MoveClock(AgentHost host, double target)
+    {
+        while (pending.Count > 0 && pending[0].At <= target)
+        {
+            clock.Set(Math.Max(clock.NowMs, pending[0].At)); var a = pending[0].Input; pending.RemoveAt(0);
+            slots.Add(Load(host, a));
+        }
+        clock.Set(target);
+    }
     Slot Of(IReadOnlyDictionary<string, object?> step)
     {
         string id = In.TextOrNull(step, "agent") ?? slots[0].Id;
@@ -100,19 +121,19 @@ public sealed class ScriptSession
         string op = In.Text(step, "op");
         switch (op)
         {
-            case "advance": clock.Advance(In.Int(step, "ms")); Tick(host); return;
+            case "advance": MoveClock(host, clock.NowMs + In.Int(step, "ms")); Tick(host); return;
             case "run":
             {
                 long remaining = In.Int(step, "ms"), size = In.Int(step, "step", 10);
                 if (size < 1) throw new ConformanceException("fixture", "A run step is at least 1 ms.");
-                while (remaining > 0) { long d = Math.Min(size, remaining); clock.Advance(d); remaining -= d; Tick(host); }
+                while (remaining > 0) { long d = Math.Min(size, remaining); MoveClock(host, clock.NowMs + d); remaining -= d; Tick(host); }
                 return;
             }
             case "runUntilIdle":
             {
                 long size = In.Int(step, "step", 10); double end = clock.NowMs + In.Int(step, "maxMs", 30_000);
                 Tick(host);
-                while (clock.NowMs < end && slots.Any(s => !s.Unloaded && (s.Agent.ActiveRequest != null || s.Agent.QueuedRequests.Count > 0))) { clock.Advance(size); Tick(host); }
+                while (clock.NowMs < end && slots.Any(s => !s.Unloaded && (s.Agent.ActiveRequest != null || s.Agent.QueuedRequests.Count > 0))) { MoveClock(host, clock.NowMs + size); Tick(host); }
                 return;
             }
             case "nextDue":
@@ -195,7 +216,7 @@ public sealed class ScriptSession
                 again = true;
             }
             else again = false;
-            clock.Set(target); times.Add(Milli(target)); Tick(host);
+            MoveClock(host, target); times.Add(Milli(target)); Tick(host);
             if (target >= end && host.NextDueTime() != target) break;
         }
         calls.Add(Obj(("step", index), ("op", "runDue"), ("result", times)));

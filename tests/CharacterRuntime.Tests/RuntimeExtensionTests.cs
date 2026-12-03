@@ -583,4 +583,56 @@ public sealed class EncodedSpeechTests
         RuntimeCharacter.Run(agent, clock, 1000);
         Assert.Equal(700, speak.SpeechDurationMs);
     }
+    // ---------------------------------------------------------------- mouth cues at logical times (Runtime.md §15.3, §4.7)
+    /// <summary>Runs one speech to its end, stepping a manual clock either only to <see cref="CharacterAgent.NextDueTime"/> or every whole
+    /// millisecond; returns the mouth events and the sequence of presented mouths (consecutive repeats removed).</summary>
+    static (List<(double Time, MouthShape? Shape)> Events, List<MouthShape?> Shown) RunMouth(double start, Func<CharacterAgent, AgentRequest> speak, bool due)
+    {
+        var clock = new ManualClock(start);
+        using var agent = RuntimeCharacter.Agent(clock);
+        var request = speak(agent);
+        var events = new List<(double, MouthShape?)>(); var shown = new List<MouthShape?>();
+        void Step()
+        {
+            foreach (var e in agent.Advance()) if (e is MouthChangedEvent m) events.Add((m.TimeMs, m.Shape));
+            var mouth = agent.CurrentFrame.Mouth; if (shown.Count == 0 || shown[^1] != mouth) shown.Add(mouth);
+        }
+        Step();
+        for (int i = 0; i < 100_000 && !request.IsTerminal; i++)
+        {
+            if (due) { double next = agent.NextDueTime() ?? throw new InvalidOperationException("nothing due"); if (next > clock.NowMs) clock.Set(next); }
+            else clock.Set(Math.Floor(clock.NowMs) + 1);
+            Step();
+        }
+        Assert.True(request.IsTerminal);
+        return (events, shown);
+    }
+
+    [Fact]
+    public void EstimatedMouthCuesTakeEffectAtStartPlusOffsetInDueAndMillisecondSteps()
+    {
+        // "Mama papa world" with a declared 1,300 ms (approximate lip-sync, Runtime.md §15.2) started at 100: (100 + c) − 100 rounds below c for
+        // several fractional offsets c, which must not lose or delay a change.
+        var cues = LipSync.Approximate("Mama papa world", [], 1300);
+        Func<CharacterAgent, AgentRequest> speak = a => a.Speak("Mama papa world", new EncodedAudio(new byte[] { 0xFF, 0xF3, 0x18, 0xC4 }, EncodedAudio.Mpeg, 1300));
+        var byDue = RunMouth(100, speak, due: true); var byMs = RunMouth(100, speak, due: false);
+        Assert.Equal(cues.Select(c => (100 + c.TimeMs, c.Shape)), byDue.Events);
+        Assert.Equal(byMs.Events, byDue.Events);
+        Assert.Equal(byMs.Shown, byDue.Shown);
+        Assert.Equal(cues.Select(c => c.Shape), byDue.Shown);
+    }
+
+    [Fact]
+    public void RecordedWholeMillisecondCuesAfterAFractionalStartAreNotLost()
+    {
+        // Started at 1,000.7 ms: (1000.7 + 1999) − 1000.7 < 1999 in binary64.
+        VisemeCue[] mouth = [new(0, MouthShape.Wide2), new(1999, MouthShape.Medium), new(2500, null)];
+        Assert.True((1000.7 + 1999) - 1000.7 < 1999);
+        Func<CharacterAgent, AgentRequest> speak = a => a.Speak(new SpeechContent("Hello world", null, 3000, Mouth: mouth));
+        var byDue = RunMouth(1000.7, speak, due: true); var byMs = RunMouth(1000.7, speak, due: false);
+        Assert.Equal([(1000.7, MouthShape.Wide2), (1000.7 + 1999, MouthShape.Medium), (1000.7 + 2500, null)], byDue.Events);
+        Assert.Equal(byMs.Events, byDue.Events);
+        Assert.Equal(byMs.Shown, byDue.Shown);
+        Assert.Equal([MouthShape.Wide2, MouthShape.Medium, null], byDue.Shown);
+    }
 }

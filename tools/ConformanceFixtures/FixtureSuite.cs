@@ -91,11 +91,11 @@ public static partial class FixtureSuite
 
     // Script building blocks.
     static Map Agent(string character, string id = "a", long seed = 0, bool visible = true, object? idle = null, int[]? samples = null, bool speechProvider = false,
-        bool? speechEnabled = null, bool setSpeechEnabled = false, bool? balloon = null, string? voice = null, int x = 0, int y = 0, bool soundEffects = true, int? speed = null)
+        bool? speechEnabled = null, bool setSpeechEnabled = false, bool? balloon = null, string? voice = null, int x = 0, int y = 0, bool soundEffects = true, int? speed = null, int at = 0)
     {
         var a = O(("id", id), ("character", character), ("seed", seed), ("visible", visible), ("idle", idle), ("samples", samples == null ? null : L(samples.Cast<object?>().ToArray())),
             ("speechProvider", speechProvider ? true : null), ("balloon", balloon), ("voice", voice), ("x", x == 0 ? null : x), ("y", y == 0 ? null : y),
-            ("soundEffects", soundEffects ? null : false), ("speed", speed));
+            ("soundEffects", soundEffects ? null : false), ("speed", speed), ("at", at == 0 ? null : at));
         if (setSpeechEnabled || speechEnabled != null) a["speechEnabled"] = speechEnabled; else a.Remove("speechEnabled");
         return a;
     }

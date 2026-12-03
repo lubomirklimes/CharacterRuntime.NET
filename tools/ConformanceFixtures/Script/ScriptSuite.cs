@@ -36,6 +36,7 @@ public static partial class ScriptSuite
         {
             if (list.Count > 0) return list;
             Lexical(); Syntax(); Static(); Numeric(); Mathematics(); Strings(); Procedures(); Arrays(); Records(); Errors(); Limits(); Runs();
+            BasicCBoolAscii(); BasicStringWorkUnits();
             list.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
             var ids = new HashSet<string>(StringComparer.Ordinal);
             foreach (var d in list)

@@ -125,6 +125,19 @@ public sealed class ConversionTests
         Same(Bool(true), X(Bool(true), T_.Boolean));
     }
 
+    /// <summary>§11.2: "True"/"False" match with ASCII case folding only, independent of the globalization mode: no text with a
+    /// non-ASCII scalar matches (U+017F has the simple uppercase mapping "S"; fullwidth, Cyrillic and mathematical lookalikes), and
+    /// only spaces and tabs are removed.</summary>
+    [Theory]
+    [InlineData("fal\u017Fe")] [InlineData("FAL\u017FE")] [InlineData("\uFF34RUE")] [InlineData("\uFF46\uFF41\uFF4C\uFF53\uFF45")]
+    [InlineData("f\u0430lse")] [InlineData("TRU\u0415")] [InlineData("\U0001D42Drue")] [InlineData("tr\u1D1Ce")] [InlineData("\u00A0True")]
+    [InlineData("True\n")] [InlineData("True\u0000")] [InlineData("\u212Arue")]
+    public void CBoolRejectsNonAsciiCaseVariants(string text) => Error(13, () => X(T(text), T_.Boolean));
+
+    [Theory]
+    [InlineData("TRUE", true)] [InlineData("tRuE", true)] [InlineData("False", false)] [InlineData("fALSE", false)] [InlineData("\t true\t  ", true)]
+    public void CBoolAcceptsAsciiCaseVariants(string text, bool expected) => Same(Bool(expected), X(T(text), T_.Boolean));
+
     [Theory]
     [InlineData("12", 12.0)] [InlineData(" 12 ", 12.0)] [InlineData("\t-3.5e2\t", -350.0)] [InlineData("5.", 5.0)] [InlineData(".5", 0.5)]
     [InlineData("+.5", 0.5)] [InlineData("-.5E+1", -5.0)] [InlineData("1e0", 1.0)] [InlineData("007", 7.0)] [InlineData("0.000", 0.0)]

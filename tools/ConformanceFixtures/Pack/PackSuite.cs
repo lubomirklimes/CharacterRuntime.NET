@@ -31,7 +31,7 @@ public static partial class PackSuite
             System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
             list.Clear(); archives.Clear();
             characters = FixtureCharacters.All();
-            Manifests(); Languages(); Structure(); Security(); Integrity(); Levels(); Content();
+            Manifests(); Languages(); Structure(); Security(); Ambiguity(); Integrity(); Levels(); Content();
             var duplicate = list.GroupBy(d => d.Id).FirstOrDefault(g => g.Count() > 1);
             if (duplicate != null) throw new InvalidOperationException("Duplicate fixture id " + duplicate.Key);
             foreach (var d in list)

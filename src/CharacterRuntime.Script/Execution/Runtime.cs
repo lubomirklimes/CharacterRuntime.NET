@@ -132,7 +132,9 @@ internal sealed class ScriptFiber
     /// <summary>Suspends the fiber at a blocking point until the scheduler resumes it (§9.2).</summary>
     internal BlockAwaitable Block(Wait wait)
     {
-        ThrowIfCancelled();
+        // cancelled while running (a host callback cancelled or disposed): the wait it was about to enter is abandoned as a waiting
+        // fiber's would be (§9.6: its request is cancelled, its host call receives the cancellation signal), then the fiber unwinds
+        if (CancelRequested || Execution.CancelRequested) { wait.Abandon(); ThrowIfCancelled(); }
         return new BlockAwaitable(this, wait);
     }
 

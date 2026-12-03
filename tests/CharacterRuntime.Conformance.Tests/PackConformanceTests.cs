@@ -26,7 +26,7 @@ public sealed class PackConformanceTests
         var failing = suite.Fixtures.Where(f => !f.Pass).Select(f => f.Id).Order(StringComparer.Ordinal).ToArray();
         Assert.Equal(TriagedDifferences.Order(StringComparer.Ordinal), failing);
         Assert.All(suite.Fixtures, f => Assert.DoesNotContain("runnerError", Canonical.Serialize(f.Actual)));
-        Assert.Equal(205, suite.Fixtures.Count);
+        Assert.Equal(250, suite.Fixtures.Count);
         for (int g = 1; g <= 6; g++) Assert.True(suite.ByGroup["P0" + g].Total >= 5, "P0" + g);
     }
 

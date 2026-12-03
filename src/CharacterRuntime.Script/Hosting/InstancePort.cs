@@ -133,6 +133,9 @@ internal sealed class InstancePort(ScriptHostInstance instance, ScriptBindings b
         {
             InitialVisibility = AgentVisibility.Hidden, InitialPosition = new AgentPoint(0, 0), Name = id,
         };
+        // the resolver or the options callback cancelled the execution or disposed the instance or the host (§9.6, §9.7): no character
+        // is loaded for it (it would outlive the instance's unloading)
+        context.Branch.ThrowIfCancelled();
         CharacterAgent agent;
         try { agent = host.AgentHost.Create(source, options); }
         catch (Exception ex) when (ex is not OutOfMemoryException) { throw new ScriptErrorException(ScriptErrors.CharacterUnavailable, null, id); }

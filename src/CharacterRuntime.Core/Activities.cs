@@ -167,6 +167,7 @@ sealed class SpeakActivity : IRequestActivity
     double begin, start, duration, ticked = -1;
     int wordIndex, nextCue;
     double[] cueTimes = [];
+    MouthShape?[] cueShapes = [];
     MouthShape? lastMouth;
 
     public SpeakActivity(CharacterAgent agent, AgentRequest handle, string text, BalloonKind kind, SpeechContent? content, bool showBalloon, BalloonOptions pacing,
@@ -233,6 +234,7 @@ sealed class SpeakActivity : IRequestActivity
         duration = Math.Min(Math.Max(0, speech.DurationMs), 600_000);
         var (cues, source) = kind == BalloonKind.Thought ? ([], LipSyncSource.None) : LipSync.Build(speech, text, recorded);
         mouth.Load(cues); cueTimes = cues.Select(c => c.TimeMs).Distinct().ToArray(); lipSource = source; note = speech.Note;
+        cueShapes = cueTimes.Select(c => mouth.At(c)).ToArray();
         agent.Raise(new SpeechStartedEvent(time, handle.Id, text, speech.Voice?.Name, source, duration, note));
         if (showBalloon && agent.VisibilityState != AgentVisibility.Hidden)
         {
@@ -270,7 +272,7 @@ sealed class SpeakActivity : IRequestActivity
             while (nextCue < cueTimes.Length && start + cueTimes[nextCue] <= until)
             {
                 double at = start + cueTimes[nextCue++];
-                var shape = mouth.At(at - start);
+                var shape = ShapeAt(at);
                 if (shape != lastMouth) { lastMouth = shape; agent.Raise(new MouthChangedEvent(at, handle.Id, shape)); }
             }
         ticked = until;
@@ -289,7 +291,15 @@ sealed class SpeakActivity : IRequestActivity
         agent.Raise(new SpeechEndedEvent(time, handle.Id, completed));
         agent.BalloonController.Finish(time, handle.Id, completed, pacing.HideDelayMs);
     }
-    public MouthShape? MouthAt(double now) => started && !ended && !speechDone && kind == BalloonKind.Speech && now >= start && now < start + duration ? mouth.At(now - start) : null;
+    public MouthShape? MouthAt(double now) => started && !ended && !speechDone && kind == BalloonKind.Speech && now >= start && now < start + duration ? ShapeAt(now) : null;
+    /// <summary>The shape of the last cue whose logical time (start + offset) is not after <paramref name="time"/>. Cue times are compared as
+    /// logical times, exactly as <see cref="Tick"/> and <see cref="NextDue"/> reach them: subtracting the start again could round below
+    /// the offset and present the previous shape (Runtime.md §15.3: shape(t) = the cue at t − speech start, a mouth event at each change).</summary>
+    MouthShape? ShapeAt(double time)
+    {
+        int lo = 0, hi = cueTimes.Length; while (lo < hi) { int mid = lo + (hi - lo) / 2; if (start + cueTimes[mid] <= time) lo = mid + 1; else hi = mid; }
+        return lo == 0 ? null : cueShapes[lo - 1];
+    }
     public SpeechState State(double now) => new(handle.Id, text, start, duration, ready?.Voice?.Name, lipSource, MouthAt(now),
         agent.BalloonController.State.RequestId == handle.Id ? agent.BalloonController.State.RevealedLength : 0, HasAudio);
     public void Pause() { if (started && !ended && !speechDone) agent.StopSpeechAudio(encoded != null ? this : null); }
@@ -311,7 +321,7 @@ sealed class SpeakActivity : IRequestActivity
         if (wordIndex < words.Count) due = Math.Min(due, start + words[wordIndex].OffsetMs);
         if (kind == BalloonKind.Speech)
             for (int j = nextCue; j < cueTimes.Length && start + cueTimes[j] < due; j++)
-                if (mouth.At(start + cueTimes[j] - start) != lastMouth) { due = start + cueTimes[j]; break; }   // as Tick evaluates it
+                if (ShapeAt(start + cueTimes[j]) != lastMouth) { due = start + cueTimes[j]; break; }   // as Tick evaluates it
         return due;
     }
     public void Shift(double delta) { begin += delta; if (started) { start += delta; ticked += delta; } }

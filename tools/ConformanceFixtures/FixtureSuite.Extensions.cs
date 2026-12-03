@@ -7,9 +7,10 @@ namespace CharacterRuntime.Conformance.Fixtures;
 // never changed by these additions (manifest member "baselines", Conformance.md §4.1).
 public static partial class FixtureSuite
 {
-    /// <summary>The frozen baseline of the first published suite: groups C1–C14, 371 fixtures (Conformance.md §4.1).</summary>
+    /// <summary>The frozen baseline of the first published suite: groups C1–C14, 371 fixtures (Conformance.md §4.1). Before the 14F.1 mouth-cue
+    /// correction (C10-balloon-wrap-and-scroll, Runtime.md §15.3) its digest was a4a3d5af393b5b75080afd2358dee28be5d812adb16122c7ada3376acd0e7510.</summary>
     public static readonly SuiteBaseline Runtime10 = new("runtime-1.0", Enumerable.Range(1, 14).Select(g => "C" + g.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToArray(),
-        371, "a4a3d5af393b5b75080afd2358dee28be5d812adb16122c7ada3376acd0e7510");
+        371, "05487d93fbadd80dbce423ee9569382a6daead572cd44b1813e1acf072231ccf");
 
     static Map TimedWait(int ms, bool interrupt = false, string? agent = null) => Op("timedWait", agent, ("ms", ms), ("interrupt", interrupt ? true : null));
     static Map NextDue(string? agent = null) => Op("nextDue", agent);
@@ -70,8 +71,8 @@ public static partial class FixtureSuite
     static void Scheduling()
     {
         string[] r2 = ["RT §4.7"];
-        Map Rt(string id = "a", object? idle = null, bool provider = false, long seed = 0, int x = 0, bool visible = true)
-            => Agent("runtime", id: id, idle: idle, seed: seed, x: x, visible: visible, balloon: true, speechProvider: provider, speechEnabled: provider ? true : null);
+        Map Rt(string id = "a", object? idle = null, bool provider = false, long seed = 0, int x = 0, bool visible = true, int at = 0)
+            => Agent("runtime", id: id, idle: idle, seed: seed, x: x, visible: visible, balloon: true, speechProvider: provider, speechEnabled: provider ? true : null, at: at);
         S("C16-next-due-undelivered-events", "Events and sound cues a call recorded are due at once (only an advance delivers and starts them)", Cr, ["RT §4.7", "RT §9"],
             Script(Rt(), Advance(30), Play("Chime"), NextDue(), Advance(0), NextDue(), Simple("pause"), NextDue(), Advance(0), NextDue(), Simple("resume"), NextDue(), RunDue(1000)));
         S("C16-next-due-frames-and-clip", "The next due time names frame ends and the end of a sound clip a finished animation waits for; null when idle-free and empty", Cr, r2,
@@ -84,6 +85,12 @@ public static partial class FixtureSuite
             Script(Rt(), Think("One two"), Advance(0), NextDue(), RunDue(4000), NextDue()));
         S("C16-next-due-idle", "The next idle request is due after the idle delay; a running request postpones it", Cr, ["RT §4.7", "RT §12"],
             Script(Rt(idle: O(("firstDelayMs", 1000), ("intervalMs", 500), ("plays", 2))), NextDue(), Advance(400), Play("Wave"), Advance(0), NextDue(), RunDue(3000), NextDue()));
+        // Hand-derived (RT §12, §4.7, §3): idle animations of 100 ms; seed 0 draws NextInt(2) = 1, 1, 0 (Idle1b, Idle1b, Idle1a). a (created at 0)
+        // idles at 4,000 and 8,100; b (created at 2,500) at 6,500, not at 4,000; c (created hidden at 3,000) never while hidden, and 4,000 ms
+        // after its fast Show at 5,000: at 9,000. At 3,000: a → 4,000, b → 6,500, c → null, host → 4,000; at 10,000: b → 10,600, c → 13,100.
+        S("C16-idle-from-creation", "Idle counts from an agent's creation (not from time 0) and, for a hidden agent, from its Show", Cr, ["RT §12", "RT §4.7"],
+            Script(L(Rt("a", idle: true), Rt("b", idle: true, x: 100, at: 2500), Rt("c", idle: true, x: 200, visible: false, at: 3000)),
+                Run(3000, 100), NextDue("a"), NextDue("b"), NextDue("c"), NextDue(), Run(2000, 100), Show(true, "c"), Run(5000, 100), NextDue("b"), NextDue("c")));
         S("C16-next-due-hidden-no-idle", "A hidden agent has no idle due", Cr, ["RT §4.7", "RT §12"],
             Script(Rt(visible: false, idle: true), NextDue(), Advance(10_000), NextDue()));
         S("C16-next-due-paused", "A paused agent has nothing due; on resume the shifted deadline is due", Cr, ["RT §4.7", "RT §2"],
@@ -109,6 +116,12 @@ public static partial class FixtureSuite
                 Simple("resume"), RunDue(3000)));
         S("C16-run-due-exit-and-return", "Exit paths, named returns and a release exit at due times only", Cr, ["RT §4.7", "RT §6"],
             Script(Rt(), Play("Forever"), Advance(150), Play("Wave", interrupt: true), MoveTo(120, 0, 300), Speak("Hi"), RunDue(4000)));
+        // Recorded whole-millisecond cues after a fractional start (RT §15.3): a move of 1 unit at 300 units/s lasts 3.333… ms and its 100 ms Moving
+        // frame ends at 103.333…, where the speech starts; its cues (ACS shapes) 0 → 2, 30 → 6, 62 → 1, 200 → none take effect at 103.333 + offset
+        // (for 30 and 62, (start + offset) − start rounds below the offset in binary64). The same events at due times and in 1 ms steps.
+        foreach (var (suffix, step) in new[] { ("run-due", RunDue(800)), ("step-1ms", Run(800, 1)) })
+            S($"C16-recorded-cues-fractional-start-{suffix}", "Recorded whole-millisecond mouth cues after a fractional start" + (suffix == "run-due" ? ", stepped at due times only" : ", stepped every millisecond"),
+                Cr, ["RT §15.3", "RT §4.7"], Script(Rt(), MoveTo(1, 0, 300), Speak("Hello world", Speech(300, null, L(L(0, 2), L(30, 6), L(62, 1), L(200, null))), recorded: true), step));
         S("C16-run-due-two-agents", "Two agents with a cross-agent wait, a timed wait and speech at due times only", Cr, ["RT §4.7", "RT §17.2"],
             Script(L(Rt("a", seed: 3), Rt("b", x: 100, seed: 5)), Play("Greet", agent: "a"), Wait(1, "a", agent: "b"), Speak("Mama papa", agent: "b"), TimedWait(100, agent: "a"),
                 Think("Hm", agent: "a"), RunDue(6000)));
@@ -152,5 +165,12 @@ public static partial class FixtureSuite
                 SpeakEncoded("Mama", 600_000, type: "AUDIO/MPEG"), Advance(100), StopAll(), Advance(0)));
         S("C17-encoded-run-due", "Encoded speech at due times only (mouth changes and the end)", Cr, ["RT §16.5", "RT §4.7"],
             Script(Rt(), Play("Greet"), SpeakEncoded("Mama papa world", 1300), TimedWait(100), RunDue(5000)));
+        // Mouth cues at fractional offsets (RT §15.3): each cue takes effect at start + offset compared as logical times. Hand-derived (RT §15.2):
+        // "Mama papa world", 1,300 ms, started at 100 → cues 0 Closed, 92.083 Wide4, 184.167 Closed, 276.25 Wide4, 368.333 none, 433.333 Closed,
+        // 525.417 Wide4, 617.5 Closed, 709.583 Wide4, 801.667 none, 866.667 Medium, 1,014 Wide1, 1,235 none (+100 ms each); the same events at
+        // due times and in 1 ms steps.
+        foreach (var (suffix, step) in new[] { ("run-due", RunDue(1500)), ("step-1ms", Run(1500, 1)) })
+            S($"C17-encoded-mouth-cues-{suffix}", "Estimated mouth cues at fractional offsets: an event at every change, at start + offset" + (suffix == "run-due" ? ", stepped at due times only" : ", stepped every millisecond"),
+                Cr, ["RT §15.3", "RT §4.7", "RT §16.5"], Script(Rt(), Play("RestPose"), SpeakEncoded("Mama papa world", 1300), step));
     }
 }
