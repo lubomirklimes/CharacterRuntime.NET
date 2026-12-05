@@ -7,7 +7,7 @@ using Map = System.Collections.Generic.IReadOnlyDictionary<string, object?>;
 namespace CharacterRuntime.Conformance.Tests;
 
 /// <summary>
-/// Integrity of the generated CharacterPack conformance suite (Integration.md §7, groups P01–P06): the manifest digests agree with the
+/// Integrity of the generated CharacterPack conformance suite (Integration.md §7, groups P01–P07): the manifest digests agree with the
 /// fixtures and inputs, every fixture is well formed, the generator is deterministic, every diagnostic code of CharacterPack.md §15 that a
 /// pack kind can report is exercised, and the hand-written expectations of the valid archives agree with an independent ZIP reader
 /// (System.IO.Compression) and with the manifests inside them. No runtime is involved.
@@ -60,11 +60,11 @@ public sealed class PackSuiteTests
     [Fact]
     public void EveryFixtureNamesAnExistingArchiveWithItsDigest()
     {
-        var kinds = new HashSet<string> { "pack-open", "pack-read", "pack-validate" };
+        var kinds = new HashSet<string> { "pack-open", "pack-read", "pack-validate", "pack-script-resources" };
         foreach (var fixture in Fixtures())
         {
             Assert.Contains((string)fixture["kind"]!, kinds);
-            Assert.Matches("^P0[1-6]$", (string)fixture["group"]!);
+            Assert.Matches("^P0[1-7]$", (string)fixture["group"]!);
             Assert.NotEmpty((IEnumerable<object?>)fixture["rules"]!);
             var input = (Map)fixture["input"]!;
             Assert.Equal(Canonical.Sha256(Input((string)input["archive"]!)), input["archiveSha256"]);
@@ -83,7 +83,7 @@ public sealed class PackSuiteTests
     public void EveryGroupHasFixtures()
     {
         var groups = Fixtures().GroupBy(f => (string)f["group"]!).ToDictionary(g => g.Key, g => g.Count());
-        for (int g = 1; g <= 6; g++) Assert.True(groups.GetValueOrDefault("P0" + g) >= 10, "P0" + g);
+        for (int g = 1; g <= 7; g++) Assert.True(groups.GetValueOrDefault("P0" + g) >= 10, "P0" + g);
     }
 
     /// <summary>Every code of CharacterPack.md §15 reachable through pack-open, pack-read or pack-validate appears in some expectation.

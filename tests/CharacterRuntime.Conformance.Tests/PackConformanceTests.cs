@@ -26,8 +26,8 @@ public sealed class PackConformanceTests
         var failing = suite.Fixtures.Where(f => !f.Pass).Select(f => f.Id).Order(StringComparer.Ordinal).ToArray();
         Assert.Equal(TriagedDifferences.Order(StringComparer.Ordinal), failing);
         Assert.All(suite.Fixtures, f => Assert.DoesNotContain("runnerError", Canonical.Serialize(f.Actual)));
-        Assert.Equal(259, suite.Fixtures.Count);
-        for (int g = 1; g <= 6; g++) Assert.True(suite.ByGroup["P0" + g].Total >= 5, "P0" + g);
+        Assert.Equal(272, suite.Fixtures.Count);
+        for (int g = 1; g <= 7; g++) Assert.True(suite.ByGroup["P0" + g].Total >= 5, "P0" + g);
     }
 
     [Fact]
@@ -39,7 +39,7 @@ public sealed class PackConformanceTests
         Assert.False(result.ContainsKey("baselines"));
         var manifest = ConformanceManifest.Parse(ConformanceSuiteTests.Read("pack/manifest.json"), ConformanceSuite.Pack);
         Assert.Equal(manifest.SuiteSha256, result["expectedSuiteSha256"]);
-        Assert.Equal(["P01", "P02", "P03", "P04", "P05", "P06"], ((Map)result["groups"]!).Keys);
+        Assert.Equal(["P01", "P02", "P03", "P04", "P05", "P06", "P07"], ((Map)result["groups"]!).Keys);
         // Archives are named inputs of the pack manifest (CF §12.1), not of inputs/.
         Assert.All(manifest.Inputs, i => Assert.Equal("pack/inputs/" + i.Name + ".b64", manifest.InputFile(i.Name)));
     }

@@ -5,7 +5,7 @@ namespace CharacterRuntime.Conformance;
 /// <summary>
 /// One portable conformance fixture (conformance/specifications/Conformance.md §4): an input, and the expected canonical result with its
 /// hash. <see cref="Kind"/> selects the operation; <see cref="Group"/> is the catalogue group (C1–C17, Conformance.md §10; S01–S16 and
-/// P01–P06, §15). <see cref="Suite"/> is the suite the fixture's <c>format</c> names (§12).
+/// P01–P07, §15). <see cref="Suite"/> is the suite the fixture's <c>format</c> names (§12).
 /// </summary>
 public sealed record ConformanceFixture(string Id, string Group, string Kind, string Title, IReadOnlyList<string> Rules, string Label,
     SortedDictionary<string, object?> Input, object? Expected, string ExpectedSha256)

@@ -18,8 +18,8 @@ public static class PackScripts
 
     /// <summary>
     /// The resolver of a script running from <paramref name="pack"/> (CP §12.2). <paramref name="languages"/> is the language preference
-    /// list of the running variant: for a variant in language L, L first; for the language-neutral variant, the host's preferences
-    /// (null: the package's <c>languages</c>, CP §9). An unknown or unopenable character resolves to nothing (CS §8.1: error 1031); an
+    /// list of the running variant (CP §9, <i>Scripts from a package</i>): for a variant in language L, <c>[L]</c> only; for the
+    /// language-neutral variant, the host's preferences (null: the package's <c>languages</c>). An unknown or unopenable character resolves to nothing (CS §8.1: error 1031); an
     /// unknown resource, or one of a media type this reader does not support, to nothing (CS §10.3: error 1040). A resource's bytes are
     /// read and verified at its first use; an entry that fails its integrity or content check is error 1042 then (CP §10.2).
     /// </summary>
@@ -74,8 +74,9 @@ public static class PackScripts
             return new(entry, read.Language, null, null, parsed.Diagnostics, new PackDiagnostic(PackCodes.ScriptInvalid, PackCodes.SeverityOf(PackCodes.ScriptInvalid), entry.Path,
                 first.Message, first.Code, first.Span.StartLine, first.Span.StartColumn));
         }
-        // The running variant's language comes first; the host's preferences (or the package's languages) follow (CP §9, §12.2).
-        IReadOnlyList<string>? preferences = read.Language is { } language ? [language, .. languages ?? pack.Manifest.Languages] : languages;
+        // CP §9, Scripts from a package: a variant in language L resolves with [L] only, so it gets the variants deep validation describes
+        // for it (CP §12.1); the language-neutral variant uses the host's preferences (null: the package's languages).
+        IReadOnlyList<string>? preferences = read.Language is { } language ? [language] : languages;
         return new(entry, read.Language, tree, CreateResolver(pack, preferences), parsed.Diagnostics, null)
         {
             CharacterDescriptions = DescribeCharacters(pack), ResourceDescriptions = DescribeResources(pack, read.Language),

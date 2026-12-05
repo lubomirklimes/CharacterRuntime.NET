@@ -5,7 +5,7 @@ using Map = System.Collections.Generic.SortedDictionary<string, object?>;
 namespace CharacterRuntime.Conformance.Fixtures.Pack;
 
 /// <summary>
-/// The CharacterPack conformance suite P01–P06 (Integration.md §7.3; protocol <c>characterpack-conformance/1</c>, coordinator decision
+/// The CharacterPack conformance suite P01–P07 (Integration.md §7.3; protocol <c>characterpack-conformance/1</c>, coordinator decision
 /// §D). Every archive is written by <see cref="ZipWriter"/> from the definitions here, and every expected result is derived by hand from
 /// CharacterPack.md (CP) — the package digest with the CF §3 serializer over the manifest this code wrote, entry hashes over the bytes
 /// this code generated, codes from the rule each fixture violates. No pack reader is involved. When a runner is supplied to
@@ -31,7 +31,7 @@ public static partial class PackSuite
             System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
             list.Clear(); archives.Clear();
             characters = FixtureCharacters.All();
-            Manifests(); Languages(); Structure(); Security(); Ambiguity(); Integrity(); Levels(); Content();
+            Manifests(); Languages(); Structure(); Security(); Ambiguity(); Integrity(); Levels(); Content(); ScriptResources();
             var duplicate = list.GroupBy(d => d.Id).FirstOrDefault(g => g.Count() > 1);
             if (duplicate != null) throw new InvalidOperationException("Duplicate fixture id " + duplicate.Key);
             foreach (var d in list)

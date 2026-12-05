@@ -44,9 +44,14 @@ sealed class ScriptRunSession
         public bool Unloaded;
     }
 
-    public ScriptRunSession(Input input, Func<string, byte[]> named, string variant)
+    /// <summary>Creates the instance of a <c>scriptCreate</c> step instead of parsing <c>source</c>: the pack bridge's
+    /// <c>createInstance</c> for <c>pack-script-resources</c> (CF §14.5). Null for <c>script-run</c>.</summary>
+    readonly Func<ScriptHost, ScriptBindings, ScriptInstanceOptions, ScriptCreateResult>? create;
+
+    public ScriptRunSession(Input input, Func<string, byte[]> named, string variant,
+        Func<ScriptHost, ScriptBindings, ScriptInstanceOptions, ScriptCreateResult>? create = null)
     {
-        this.input = input; this.named = named; this.variant = variant;
+        this.input = input; this.named = named; this.variant = variant; this.create = create;
         multi = In.List(input, "steps").Any(s => s is Input step && step.ContainsKey("instance"));
     }
 
@@ -276,9 +281,15 @@ sealed class ScriptRunSession
         var limits = ScriptKinds.Limits(step);
         // statementsPerAdvance sets the script host's per-advance budget (CF §13.1), not an instance limit
         if (In.Map(step, "limits") is { } members && members.ContainsKey("statementsPerAdvance")) scriptHost.AdvanceBudget = ScriptKinds.AdvanceBudget(step);
-        var parsed = CharacterScript.Parse(ScriptKinds.Source(input), limits);
-        if (parsed.Tree is null) { calls.Add(Obj(("step", index), ("op", "scriptCreate"), ("refused", ListOf(parsed.Diagnostics.Where(d => d.IsError).Select(d => d.Code).Distinct().Order(StringComparer.Ordinal))))); return; }
-        var result = scriptHost.CreateInstance(parsed.Tree, CreateBindings(), new ScriptInstanceOptions(In.Int(step, "seed", 0), limits));
+        var options = new ScriptInstanceOptions(In.Int(step, "seed", 0), limits);
+        ScriptCreateResult result;
+        if (create != null) result = create(scriptHost, CreateBindings(), options);
+        else
+        {
+            var parsed = CharacterScript.Parse(ScriptKinds.Source(input), limits);
+            if (parsed.Tree is null) { calls.Add(Obj(("step", index), ("op", "scriptCreate"), ("refused", ListOf(parsed.Diagnostics.Where(d => d.IsError).Select(d => d.Code).Distinct().Order(StringComparer.Ordinal))))); return; }
+            result = scriptHost.CreateInstance(parsed.Tree, CreateBindings(), options);
+        }
         if (result.Instance is not { } instance) { calls.Add(Obj(("step", index), ("op", "scriptCreate"), ("refused", ListOf(result.Refusals)))); return; }
         instances[key] = instance;
         instance.ScriptEventRaised += (_, e) => Record(key, e);
