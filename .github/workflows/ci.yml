@@ -1,6 +1,10 @@
 name: CI
 on: [push, pull_request]
 
+# Verification only: CI never publishes packages or creates releases.
+permissions:
+  contents: read
+
 jobs:
   windows:
     runs-on: windows-latest
@@ -9,19 +13,22 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           submodules: recursive
-      - uses: actions/setup-dotnet@v4
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
       - run: dotnet restore CharacterRuntime.slnx
-      - run: dotnet build CharacterRuntime.slnx -c Release --no-restore
+      # The solution includes both sample players.
+      - run: dotnet build CharacterRuntime.slnx -c Release --no-restore -warnaserror
       - name: Test
         run: |
           dotnet test tests/CharacterRuntime.Tests -c Release --no-build
           dotnet test tests/CharacterRuntime.Blazor.Tests -c Release --no-build
           dotnet test tests/CharacterPlayer.Wpf.Tests -c Release --no-build
+          dotnet test tests/CharacterPlayer.Blazor.Tests -c Release --no-build
           dotnet test tests/CharacterRuntime.Script.Tests -c Release --no-build
           dotnet test tests/CharacterRuntime.Pack.Tests -c Release --no-build
       - name: Math vectors with optimized JIT code (no tiering)
@@ -35,21 +42,21 @@ jobs:
           dotnet run --project tools/ConformanceFixtures -c Release --no-build -- conformance --run runtime
           dotnet run --project tools/ConformanceFixtures -c Release --no-build -- conformance --run script
           dotnet run --project tools/ConformanceFixtures -c Release --no-build -- conformance --run pack
-      - name: Reference players
-        run: |
-          dotnet build samples/CharacterPlayer.Wpf -c Release --no-restore
-          dotnet publish samples/CharacterPlayer.Blazor -c Release --no-restore -o artifacts/player-blazor
+      - name: Publish the Blazor player (trimmed static site)
+        run: dotnet publish samples/CharacterPlayer.Blazor -c Release --no-restore -o artifacts/player-blazor
       - run: dotnet pack CharacterRuntime.slnx -c Release --no-build -o artifacts/packages
 
   linux:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           submodules: recursive
-      - uses: actions/setup-dotnet@v4
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
+      # The portable projects only: the WPF library, the WPF player and their tests need Windows.
       - name: Build portable projects
         run: |
           dotnet build src/CharacterRuntime.Acs -c Release
@@ -63,6 +70,7 @@ jobs:
         run: |
           dotnet test tests/CharacterRuntime.Tests -c Release
           dotnet test tests/CharacterRuntime.Blazor.Tests -c Release
+          dotnet test tests/CharacterPlayer.Blazor.Tests -c Release
       - name: CharacterScript and CharacterPack tests
         run: |
           dotnet test tests/CharacterRuntime.Script.Tests -c Release

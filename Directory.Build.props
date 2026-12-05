@@ -3,7 +3,7 @@
   <PropertyGroup>
     <IsPackable>false</IsPackable>
     <!-- Local default. Releases take the version from the Git tag (the release workflow passes -p:Version). -->
-    <Version>0.1.0-preview.1</Version>
+    <Version>1.0.0</Version>
     <Authors>Lubomir Klimes</Authors>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/lubomirklimes/CharacterRuntime.NET</PackageProjectUrl>

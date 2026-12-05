@@ -60,18 +60,27 @@ jobs:
           global-json-file: global.json
       - run: dotnet restore CharacterRuntime.slnx
       - run: dotnet build CharacterRuntime.slnx -c Release --no-restore -warnaserror -p:Version=$env:RELEASE_VERSION
-      # Runtime, Blazor, player and conformance tests; the conformance tests run every fixture of the submodule's suite.
+      # Every test project (runtime, Script, Pack, Blazor, both players, conformance); the conformance tests run every fixture of the
+      # submodule's suites.
       - run: dotnet test CharacterRuntime.slnx -c Release --no-build
-      - name: Check the conformance fixture set
-        run: dotnet run --project tools/ConformanceFixtures -c Release --no-build -- conformance --check
+      - name: Check the conformance fixture set and run the suites
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true   # a failing native command fails the step at once
+          dotnet run --project tools/ConformanceFixtures -c Release --no-build -- conformance --check
+          foreach ($suite in 'runtime', 'script', 'pack') {
+            $output = dotnet run --project tools/ConformanceFixtures -c Release --no-build -- conformance --run $suite
+            $output
+            # The computed suite digest must equal the digest that the committed suite declares.
+            $summary = $output | Where-Object { $_ -match '^\S+: \d+/\d+ passed; suiteSha256 ([0-9a-f]{64}); expected ([0-9a-f]{64})$' } | Select-Object -Last 1
+            if (-not $summary -or $summary -notmatch 'suiteSha256 ([0-9a-f]{64}); expected \1$') { throw "The $suite suite digest does not match its manifest." }
+          }
       - name: Pack NuGet and symbol packages
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true   # a failing native command fails the step at once
           dotnet pack CharacterRuntime.slnx -c Release --no-build -p:Version=$env:RELEASE_VERSION -o artifacts/release
-          $expected = 'Acs', 'Core', 'Script', 'Pack', 'ScriptPack', 'Wpf', 'Blazor' | ForEach-Object { "CharacterRuntime.$_.$env:RELEASE_VERSION.nupkg"; "CharacterRuntime.$_.$env:RELEASE_VERSION.snupkg" }
-          $actual = Get-ChildItem artifacts/release -File | ForEach-Object Name
-          if (Compare-Object ($expected | Sort-Object) ($actual | Sort-Object)) { throw "Unexpected packages: $($actual -join ', ')" }
+          ./.github/scripts/Test-ReleaseAssets.ps1 -Directory artifacts/release -Version $env:RELEASE_VERSION | Out-Null
       - name: Publish CharacterPlayer.Wpf (self-contained win-x64)
         run: |
           $ErrorActionPreference = 'Stop'
@@ -79,7 +88,7 @@ jobs:
           $out = 'artifacts/players/CharacterPlayer.Wpf'
           dotnet publish samples/CharacterPlayer.Wpf -c Release -r win-x64 --self-contained true -p:Version=$env:RELEASE_VERSION -o $out
           Get-ChildItem $out -Recurse -Filter *.pdb | Remove-Item
-          Copy-Item LICENSE $out
+          Copy-Item LICENSE, THIRD-PARTY-NOTICES.md $out
           Compress-Archive -Path "$out/*" -DestinationPath "artifacts/release/CharacterPlayer.Wpf-$env:RELEASE_VERSION-win-x64.zip"
       - name: Publish CharacterPlayer.Blazor (static web site)
         run: |
@@ -87,8 +96,17 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true   # a failing native command fails the step at once
           $out = 'artifacts/players/CharacterPlayer.Blazor'
           dotnet publish samples/CharacterPlayer.Blazor -c Release -p:Version=$env:RELEASE_VERSION -o $out
-          Copy-Item LICENSE "$out/wwwroot"
+          Copy-Item LICENSE, THIRD-PARTY-NOTICES.md "$out/wwwroot"
           Compress-Archive -Path "$out/wwwroot/*" -DestinationPath "artifacts/release/CharacterPlayer.Blazor-$env:RELEASE_VERSION-web.zip"
+      # SHA256SUMS.txt (LF line ends, "<hash>  <name>": the sha256sum format), then the complete inventory: seven packages, seven symbol
+      # packages, both players and the checksum file.
+      - name: Generate SHA-256 checksums and verify the release assets
+        working-directory: artifacts/release
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sums = Get-ChildItem -File | Sort-Object Name | ForEach-Object { "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)`n" }
+          [IO.File]::WriteAllText((Join-Path $PWD SHA256SUMS.txt), -join $sums)
+          ../../.github/scripts/Test-ReleaseAssets.ps1 -Directory . -Version $env:RELEASE_VERSION -Players -Checksums | Out-Null
       - uses: actions/upload-artifact@v7
         with:
           name: release-assets
@@ -106,11 +124,14 @@ jobs:
         with:
           name: release-assets
           path: artifacts/release
-      - name: Generate SHA-256 checksums
+      # The build job generated and verified SHA256SUMS.txt: check the transferred files against it (every file listed, nothing else).
+      - name: Verify the downloaded assets
         working-directory: artifacts/release
+        shell: bash
         run: |
-          $sums = Get-ChildItem -File | Sort-Object Name | ForEach-Object { "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)" }
-          Set-Content SHA256SUMS.txt $sums
+          set -euo pipefail
+          sha256sum --check --strict SHA256SUMS.txt
+          diff <(ls -1 | grep -vx SHA256SUMS.txt | LC_ALL=C sort) <(cut -c67- SHA256SUMS.txt | LC_ALL=C sort)
       # Only this step accesses GitHub release APIs. A new release stays a draft until every asset is uploaded and verified.
       - name: Create draft, upload and verify all assets, then publish
         env:
@@ -122,8 +143,11 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $tag = "v$env:RELEASE_VERSION"
           $assets = Get-ChildItem artifacts/release -File
-          gh release view $tag --json isDraft *> $null
-          if ($LASTEXITCODE -ne 0) {
+          $existing = gh release view $tag --json isDraft 2> $null
+          if ($LASTEXITCODE -eq 0) {
+            # A rerun may complete its own draft; a published release is never modified.
+            if (-not ($existing | ConvertFrom-Json).isDraft) { throw "The GitHub Release $tag is already published." }
+          } else {
             $flags = @('--draft', '--verify-tag', '--generate-notes', '--title', "CharacterRuntime.NET $env:RELEASE_VERSION")
             if ($env:RELEASE_PRERELEASE -eq 'true') { $flags += '--prerelease' }
             gh release create $tag @flags
@@ -131,9 +155,15 @@ jobs:
           }
           gh release upload $tag @($assets.FullName) --clobber
           if ($LASTEXITCODE -ne 0) { throw 'Uploading the release assets failed.' }
-          $uploaded = gh release view $tag --json assets --jq '.assets[].name'
+          $uploaded = @(gh release view $tag --json assets --jq '.assets[].name')
           if ($LASTEXITCODE -ne 0) { throw 'Listing the uploaded release assets failed.' }
-          $missing = $assets.Name | Where-Object { $_ -notin $uploaded }
-          if ($missing) { throw "Missing release assets: $($missing -join ', ')" }
+          if (Compare-Object ($assets.Name | Sort-Object) ($uploaded | Sort-Object)) { throw "The draft's assets differ from the verified set: $($uploaded -join ', ')" }
+          # Download the uploaded assets again and check them against the verified checksums before the release is published.
+          gh release download $tag --dir artifacts/uploaded
+          if ($LASTEXITCODE -ne 0) { throw 'Downloading the uploaded release assets failed.' }
+          Push-Location artifacts/uploaded
+          sha256sum --check --strict SHA256SUMS.txt
+          if ($LASTEXITCODE -ne 0) { throw 'The uploaded release assets do not match SHA256SUMS.txt.' }
+          Pop-Location
           gh release edit $tag --draft=false --prerelease=$env:RELEASE_PRERELEASE
           if ($LASTEXITCODE -ne 0) { throw 'Publishing the release failed.' }

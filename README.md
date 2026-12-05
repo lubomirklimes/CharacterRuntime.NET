@@ -5,9 +5,32 @@ requests, composes frames, plays sounds and drives speech balloons and lip-sync,
 
 <img src="docs/images/demo.gif" width="640" alt="CharacterPlayer.Wpf running a CharacterScript program from a CharacterPack: the Panda Demo character greets, waves, celebrates and says goodbye">
 
+## Installation
+
+The packages are on NuGet.org. Reference the one for your scenario; its dependencies come with it.
+
+```
+dotnet add package CharacterRuntime.Wpf
+```
+
+| Package | Use it for | Includes |
+| --- | --- | --- |
+| `CharacterRuntime.Acs` | Reading and decoding ACS files: images, regions, LZ data, mouth records and audio. | |
+| `CharacterRuntime.Core` | The portable runtime: agents, requests, composition, sound, balloons, lip-sync. | `Acs` |
+| `CharacterRuntime.Wpf` | WPF and Windows desktop display, Windows audio, SAPI 5 speech. | `Core` |
+| `CharacterRuntime.Blazor` | Blazor WebAssembly display, Web Audio, browser speech. | `Core` |
+| `CharacterRuntime.Script` | CharacterScript: parsing, validating, analyzing, running and debugging scripts on the runtime's logical clock (`ScriptHost`). | `Core` |
+| `CharacterRuntime.Pack` | Opening and validating CharacterPack files (`.charpack`: characters, resources, scripts). | `Core` |
+| `CharacterRuntime.ScriptPack` | Running a package's scripts with its characters and resources; deep validation of package scripts. | `Script`, `Pack` |
+
+`CharacterRuntime.Script` and `CharacterRuntime.Pack` are independent of each other and of the display adapters; ACS-only
+applications reference neither. An application that shows characters and runs packaged scripts references a display package and
+`CharacterRuntime.ScriptPack`.
+
 ## Platforms and ACS compatibility
 
-- `CharacterRuntime.Acs` and `CharacterRuntime.Core` run on Windows, Linux and browser WebAssembly (trimming and AOT compatible).
+- `CharacterRuntime.Acs`, `Core`, `Script`, `Pack` and `ScriptPack` run on Windows, Linux and browser WebAssembly (trimming and AOT
+  compatible).
 - `CharacterRuntime.Wpf` runs on Windows; `CharacterRuntime.Blazor` runs in Blazor WebAssembly.
 - Reads ACS 2.1 files and, read-only, ACS 1.5 files (versions 1.30 and 1.31).
 - Behavior is specified and tested by [CharacterRuntime.Conformance](https://github.com/lubomirklimes/CharacterRuntime.Conformance),
@@ -31,28 +54,12 @@ dotnet pack CharacterRuntime.slnx -c Release -o artifacts/packages
 `tests/CharacterRuntime.Conformance.Tests` runs every conformance fixture through the runner in `tools/CharacterRuntime.Conformance`.
 `tools/ConformanceFixtures` generates the fixture set; `--check` only compares it with `conformance/`.
 
-## Packages
-
-`dotnet pack` produces seven packages:
-
-| Package | Use it for |
-| --- | --- |
-| `CharacterRuntime.Acs` | Reading ACS files. |
-| `CharacterRuntime.Core` | The portable runtime: agents, requests, composition, sound, balloons, lip-sync. |
-| `CharacterRuntime.Script` | CharacterScript: parsing, validating and running scripts on the runtime's logical clock (`ScriptHost`). Optional. |
-| `CharacterRuntime.Pack` | Opening and validating CharacterPack files (`.charpack`: characters, resources, scripts). Optional. |
-| `CharacterRuntime.ScriptPack` | Running a package's scripts with its characters and resources; deep validation of package scripts. |
-| `CharacterRuntime.Wpf` | WPF and Windows desktop display, Windows audio, SAPI 5 speech. |
-| `CharacterRuntime.Blazor` | Blazor WebAssembly display, Web Audio, browser speech. |
-
-`CharacterRuntime.Script` and `CharacterRuntime.Pack` are independent of each other and of the display adapters; ACS-only
-applications reference neither.
-
 ## Releases
 
-Pushing a tag such as `v0.1.0-preview.1` runs the Release workflow: it builds and tests the tagged commit and creates a GitHub
-Release with the seven packages, their symbol packages and both players, all versioned from the tag. The Publish NuGet workflow
-is started manually for a release tag and pushes that release's packages to NuGet.org.
+Pushing a tag such as `v1.0.0` runs the Release workflow: it builds and tests the tagged commit and creates a GitHub Release with
+the seven packages, their symbol packages, both players and `SHA256SUMS.txt`, all versioned from the tag (a tag with a prerelease
+suffix, such as `v1.1.0-preview.1`, makes a prerelease). The Publish NuGet workflow is started manually for a release tag and pushes
+that release's packages to NuGet.org.
 
 ## Reference players
 
@@ -115,6 +122,24 @@ var tree = CharacterScript.Parse("""
 var instance = scripts.CreateInstance(tree, bindings).Instance!;
 instance.Run();
 while (!instance.IsIdle) scripts.Advance(scripts.ProcessedTime + 16);   // once per frame in an application
+```
+
+A package's script runs with the package's own characters and resources (`CharacterRuntime.ScriptPack`):
+
+```csharp
+using CharacterRuntime.Core;
+using CharacterRuntime.Pack;
+using CharacterRuntime.Script;
+using CharacterRuntime.ScriptPack;
+
+using var pack = CharacterPack.Open("Demo.charpack").Pack!;
+var report = pack.Validate(PackValidationLevel.Deep, new ScriptPackChecker());   // Structure, Content or Deep
+var clock = new ManualClock();
+using var scripts = new ScriptHost(new AgentHost(clock), clock);
+var script = PackScripts.LoadScript(pack, pack.Manifest.DefaultScript!);
+var instance = script.CreateInstance(scripts).Instance!;
+instance.Run();
+while (!instance.IsIdle) scripts.Advance(scripts.ProcessedTime + 16);
 ```
 
 ## License
